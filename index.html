@@ -919,7 +919,7 @@ function onlineDialog() {
   $('onPw').focus();
   const enter = async create => {
     const btns = $('onlineDlg').querySelectorAll('button'), pw = $('onPw').value, say = t => $('onMsg').innerHTML = `<p style="color:#c00000;margin:10px 0 0">${t}</p>`;
-    if (pw.trim().length < 12) return say('Das Passwort hat mindestens 12 Zeichen.');
+    if (!pw.trim()) return say('Bitte das Passwort eingeben.');
     btns.forEach(b => b.disabled = true); $('onMsg').textContent = '';
     try {
       const cred = await credentials(pw);
