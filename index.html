@@ -91,12 +91,17 @@ dialog .mid{text-align:center}
 dialog input[type=checkbox]{width:17px;height:17px}
 dialog .foot{display:flex;gap:8px;margin-top:14px}
 
-@page{size:A4 portrait;margin:0}
+/* Die Blätter sind niedriger als die Seite. So bleiben es 2 Seiten, auch wenn Browser, Handy oder Drucker eigene Ränder nehmen. */
+@page{size:A4 portrait;margin:10mm}
 @media print{
   body{background:#fff}
   *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
   #bar,#checks,#menu,#toast,dialog{display:none!important}
-  .sheet{margin:0;box-shadow:none;height:296.5mm;min-height:0;overflow:hidden;break-after:page}
+  html,body{margin:0;padding:0}
+  .sheet{width:auto;margin:0;padding:0;box-shadow:none;min-height:0;break-after:page;break-inside:avoid}
+  #plan tbody tr{height:min(var(--row),var(--prow))}
+  #station table{width:97%}
+  #station td{height:7mm}
   .sheet:last-of-type{break-after:auto}
   #plan td.sel{box-shadow:none!important}
 }
@@ -511,6 +516,7 @@ function render() {
   $('t2').textContent = `Dienstplan ${name} – Station`;
   $('subClinic').textContent = state.clinic ? state.clinic + ' · ' : '';
   $('page1').style.setProperty('--row', Math.min(6.2, (276 - 10 - 9 - 7 - 8 - 7 - 5.7 * staff.length) / 31).toFixed(2) + 'mm');
+  $('page1').style.setProperty('--prow', ((252 - 10 - 9 - 7 - 8 - 7 - 5.7 * staff.length) / 31).toFixed(2) + 'mm');
   const chosen = sel ? selDays() : [], on = (pid, iso) => sel?.pid === pid && chosen.includes(iso) ? ' sel' : '';
 
   $('plan').innerHTML = `<colgroup><col style="width:8.5%"><col style="width:6.5%">${staff.map(() => '<col>').join('')}<col style="width:13%"></colgroup>
