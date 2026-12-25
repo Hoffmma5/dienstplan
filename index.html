@@ -91,14 +91,20 @@ dialog .mid{text-align:center}
 dialog input[type=checkbox]{width:17px;height:17px}
 dialog .foot{display:flex;gap:8px;margin-top:14px}
 
-/* Die Blätter sind niedriger als die Seite. So bleiben es 2 Seiten, auch wenn Browser, Handy oder Drucker eigene Ränder nehmen. */
+/* Jedes Blatt passt auf eine A4-Seite: fitPages() misst es in diesen Maßen und verkleinert es, wenn es zu hoch oder zu breit ist.
+   248 mm Höhe lassen Platz für die Ränder von Browser, Handy oder Drucker. */
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+.paper .sheet{width:190mm;padding:0;min-height:0}
+.paper #plan tbody tr{height:min(var(--row),var(--prow))}
+.paper #station table{width:97%}
+.paper #station td{height:7mm}
 @page{size:A4 portrait;margin:10mm}
 @media print{
   body{background:#fff}
   *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
   #bar,#checks,#menu,#toast,dialog{display:none!important}
   html,body{margin:0;padding:0}
-  .sheet{width:auto;margin:0;padding:0;box-shadow:none;min-height:0;break-after:page;break-inside:avoid}
+  .sheet{width:auto;margin:0;padding:0;box-shadow:none;min-height:0;break-after:page;break-inside:avoid;zoom:var(--fit,1)}
   #plan tbody tr{height:min(var(--row),var(--prow))}
   #station table{width:97%}
   #station td{height:7mm}
@@ -506,6 +512,18 @@ $('randDlg').addEventListener('click', e => {
 const cls = v => !v ? 'leer' : v === 'KS/ST' ? 'KS' : v === '-' ? 'x' : v;
 const label = v => v === '-' ? '–' : v;
 
+function fitPages() {
+  document.body.classList.add('paper');
+  const t = $('t1'); t.style.fontSize = '';                             // langer Titel: nur die Überschrift kleiner
+  if (t.scrollWidth > t.clientWidth) t.style.fontSize = (15 * t.clientWidth / t.scrollWidth - .1).toFixed(2) + 'pt';
+  for (const s of document.querySelectorAll('.sheet')) {
+    s.style.setProperty('--fit', 1); const mm = s.clientWidth / 190;
+    s.style.setProperty('--fit', Math.min(1, 248 * mm / s.scrollHeight, s.clientWidth / s.scrollWidth).toFixed(4));
+  }
+  document.body.classList.remove('paper');
+}
+addEventListener('beforeprint', fitPages);
+
 function render() {
   const [y, m] = ym.split('-').map(Number), days = monthDays(ym), staff = active(ym), name = monthName(ym);
   document.title = `Dienstplan_${MONTHS[m - 1]}_${y}`;
@@ -516,7 +534,7 @@ function render() {
   $('t2').textContent = `Dienstplan ${name} – Station`;
   $('subClinic').textContent = state.clinic ? state.clinic + ' · ' : '';
   $('page1').style.setProperty('--row', Math.min(6.2, (276 - 10 - 9 - 7 - 8 - 7 - 5.7 * staff.length) / 31).toFixed(2) + 'mm');
-  $('page1').style.setProperty('--prow', ((252 - 10 - 9 - 7 - 8 - 7 - 5.7 * staff.length) / 31).toFixed(2) + 'mm');
+  $('page1').style.setProperty('--prow', Math.max(3.4, (246 - 10 - 9 - 7 - 8 - 7 - 5.7 * staff.length) / 31).toFixed(2) + 'mm');
   const chosen = sel ? selDays() : [], on = (pid, iso) => sel?.pid === pid && chosen.includes(iso) ? ' sel' : '';
 
   $('plan').innerHTML = `<colgroup><col style="width:8.5%"><col style="width:6.5%">${staff.map(() => '<col>').join('')}<col style="width:13%"></colgroup>
@@ -621,7 +639,7 @@ $('prev').onclick = () => go(shiftMonth(ym, -1));
 $('next').onclick = () => go(shiftMonth(ym, 1));
 $('month').onchange = $('year').onchange = () => go(`${$('year').value}-${pad($('month').value)}`);
 $('undo').onclick = undo;
-$('print').onclick = () => { closeMenu(); print(); };
+$('print').onclick = () => { closeMenu(); fitPages(); print(); };
 $('save').onclick = () => {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([JSON.stringify(state, null, 1)], {type: 'application/json'}));
