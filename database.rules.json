@@ -3,7 +3,7 @@
     "plans": {
       "$id": {
         ".read": "$id.length === 43",
-        ".write": "$id.length === 43 && newData.exists() && ((!data.exists() && newData.child('r').val() === 1) || (data.exists() && newData.child('r').val() === data.child('r').val() + 1))",
+        ".write": "data.exists() && newData.exists() && newData.child('r').val() === data.child('r').val() + 1",
         ".validate": "newData.hasChildren(['r', 'd'])",
         "r": { ".validate": "newData.isNumber()" },
         "d": { ".validate": "newData.isString() && newData.val().length < 100000" },

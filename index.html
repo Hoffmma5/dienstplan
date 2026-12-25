@@ -809,15 +809,12 @@ async function sync() {
   o.busy = false; if (online !== o) return;
   syncStatus(); planSync(o.error ? 8000 : 20000);
 }
-// Anmelden: vorhandenen Plan öffnen oder mit create den jetzigen Plan als gemeinsamen anlegen
-async function connect(cred, create) {
+// Anmelden: vorhandenen Plan öffnen. Neue Pläne lassen die Regeln der Datenbank nicht zu.
+async function connect(cred) {
   const key = await importKey(cred.k), doc = await dbGet(cred.id);
-  if (!doc && !create) return false;
-  const o = {id: cred.id, key, rev: 0, base: {}, busy: false, error: false};
-  if (doc) { const s = await unseal(doc.d, key); o.rev = doc.r; o.base = flat(s); state = s; }
-  else if (!await dbPut(cred.id, {r: 1, d: await seal(state, key)})) return connect(cred, false);
-  else { o.rev = 1; o.base = flat(state); }
-  online = o; undoStack = []; sel = null; closeMenu(); render(); syncStatus(); planSync(20000); return true;
+  if (!doc) return false;
+  const s = await unseal(doc.d, key); state = s;
+  online = {id: cred.id, key, rev: doc.r, base: flat(s), busy: false, error: false}; undoStack = []; sel = null; closeMenu(); render(); syncStatus(); planSync(20000); return true;
 }
 const LOGIN = KEY + '-zugang';
 const forget = () => { try { sessionStorage.removeItem(LOGIN); localStorage.removeItem(LOGIN); } catch {} };
@@ -833,26 +830,24 @@ function onlineDialog() {
     <div class="foot">${LOCAL ? '<button type="button" data-l="no">Ohne Anmeldung öffnen</button>' : ''}<span style="flex:1"></span><button class="main">Anmelden</button></div></form>`;
   if (!$('onlineDlg').open) $('onlineDlg').showModal();
   $('onPw').focus();
-  const enter = async create => {
+  const enter = async () => {
     const btns = $('onlineDlg').querySelectorAll('button'), pw = $('onPw').value, say = t => $('onMsg').innerHTML = `<p style="color:#c00000;margin:10px 0 0">${t}</p>`;
     if (!pw.trim()) return say('Bitte das Passwort eingeben.');
     btns.forEach(b => b.disabled = true); $('onMsg').textContent = '';
     try {
       const cred = await credentials(pw);
-      if (await connect(cred, create)) {
+      if (await connect(cred)) {
         forget(); ($('onKeep').checked ? localStorage : sessionStorage).setItem(LOGIN, JSON.stringify(cred));
-        $('onlineDlg').close(); toast(create ? 'Gemeinsamer Plan angelegt.' : 'Gemeinsamer Plan geöffnet.');
+        $('onlineDlg').close(); toast('Gemeinsamer Plan geöffnet.');
       } else {
-        say('Mit diesem Passwort gibt es keinen gemeinsamen Plan. Bitte Tippfehler prüfen.');
-        $('onMsg').insertAdjacentHTML('beforeend', '<p style="margin:8px 0 0">Nur beim allerersten Mal: <button type="button" data-l="new">Neuen gemeinsamen Plan anlegen</button><br>Er beginnt mit dem Plan, der gerade in diesem Browser offen ist.</p>');
+        say('Das Passwort stimmt nicht.');
       }
     } catch { say('Der gemeinsame Speicher ist gerade nicht erreichbar. Bitte die Internetverbindung prüfen.'); }
     $('onlineDlg').querySelectorAll('button').forEach(b => b.disabled = false);
   };
-  $('onlineDlg').querySelector('form').onsubmit = e => { e.preventDefault(); enter(false); };
+  $('onlineDlg').querySelector('form').onsubmit = e => { e.preventDefault(); enter(); };
   $('onlineDlg').onclick = e => {
     if (e.target.dataset.l === 'no') $('onlineDlg').close();
-    if (e.target.dataset.l === 'new') enter(true);
   };
 }
 $('onlineBtn').onclick = async () => {
@@ -866,7 +861,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) plan
 async function startOnline() {
   $('onlineBtn').hidden = !DB; if (!DB) return;
   let cred = null; try { cred = JSON.parse(sessionStorage.getItem(LOGIN) || localStorage.getItem(LOGIN)); } catch {}
-  if (cred) { try { if (await connect(cred, false)) return; forget(); } catch {} }
+  if (cred) { try { if (await connect(cred)) return; forget(); } catch {} }
   onlineDialog();
 }
 
