@@ -1,0 +1,811 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dienstplan</title>
+<style>
+:root{--navy:#1f3864;--red:#c00000;--grey:#d9d9d9;--row:6.2mm}
+*{box-sizing:border-box}
+body{margin:0;background:#e9ecf1;color:#111;font:14px "DejaVu Sans",Verdana,"Segoe UI",sans-serif}
+button,select,input{font:inherit}
+button{cursor:pointer}
+
+/* Werkzeugleiste */
+#bar{position:sticky;top:0;z-index:20;background:#fff;border-bottom:1px solid #c9cfda;padding:8px 16px;display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12px}
+#bar button,#bar select{padding:5px 7px!important}
+#bar button,#bar select,dialog button,dialog input[type=text],dialog input[type=password]{border:1px solid #aeb7c6;background:#fff;border-radius:4px;padding:6px 10px}
+#bar button:hover,dialog button:hover{background:#eef2f8}
+#bar .main,dialog .main{background:var(--navy);border-color:var(--navy);color:#fff}
+#bar .main:hover,dialog .main:hover{background:#2d4d85}
+#bar select{font-weight:bold;color:var(--navy)}
+#bar .right{margin-left:auto;display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
+button:disabled{opacity:.4;cursor:default}
+:focus-visible{outline:2px solid #e08a00;outline-offset:1px}
+#checks{max-width:210mm;margin:14px auto 0;padding:9px 14px;background:#fff;border:1px solid #c9cfda;border-radius:4px;font-size:12px;line-height:1.5}
+#checks.ok{color:#1d6b35}
+#checks b{color:var(--red)}
+
+/* Blatt */
+.sheet{width:210mm;min-height:297mm;margin:14px auto;padding:10mm;background:#fff;box-shadow:0 1px 5px #0003}
+h1{font-size:15pt;color:var(--navy);margin:0;height:10mm;line-height:8mm;white-space:nowrap}
+h2{font-size:10pt;color:var(--navy);margin:0;height:8mm;line-height:9mm}
+table{border-collapse:collapse;table-layout:fixed;width:100%}
+#plan th,#plan td{border:1px solid #fff;text-align:center;padding:0;font-size:7.5pt;overflow:hidden}
+#plan thead th{height:9mm;background:var(--navy);color:#fff;line-height:1.25}
+#plan thead th.p{color:#111}
+#plan tbody tr{height:var(--row)}
+#plan tbody th{background:var(--navy);color:#fff}
+#plan tr.we th{background:var(--red)}
+#plan tr.we td{background:var(--grey)}
+#plan td.c{cursor:pointer;user-select:none;line-height:1.05}
+#plan td.c:hover{box-shadow:inset 0 0 0 1.5px #7d8ca6}
+#plan tr:not(.we) td.leer{box-shadow:inset 0 0 0 .5px #c3ccda}
+#plan td.OP{background:#e2f1fd}
+#plan td.MVZ{background:#e8e9f5}
+#plan td.KS{background:#fce4ec}
+#plan td.U,#plan tr.we td.U{background:#fff099}
+#plan td.frei{background:#eee;color:#666}
+#plan td.x{background:#f5f5f5}
+#plan td.D,#plan tr.we td.D{background:#5f7fa8;color:#fff;font-weight:bold}
+#plan td.sel{box-shadow:inset 0 0 0 2.5px #e08a00!important}
+#plan td.hg{background:#fbf9f3;white-space:nowrap;text-overflow:ellipsis}
+#legend{display:flex;justify-content:space-between;white-space:nowrap;height:7mm;align-items:center;font-size:6.4pt}
+#legend i{display:inline-block;width:3mm;height:3mm;border:1px solid #aaa;margin-right:1mm;vertical-align:-.5mm}
+#stat th,#stat td{border:1px solid #bbb;text-align:center;font-size:7.5pt;height:5.6mm;padding:0}
+#stat thead th{background:var(--navy);color:#fff;height:7mm;font-size:6.3pt;line-height:1.2}
+#stat .b{font-weight:bold;background:#f2f2f2}
+#stat .sum{background:#fff7e0}
+
+#station h1{text-align:center;font-size:18pt}
+#station .sub{text-align:center;color:#555;font-size:8pt;margin:0 0 4mm}
+#station table{width:184mm;margin:0 auto}
+#station th{background:var(--navy);color:#fff;height:9mm;font-size:11pt;border:1px solid #fff}
+#station td{border:1px solid #bbb;text-align:center;height:7.7mm;font-size:10pt;padding:0;overflow:hidden}
+#station tr:nth-child(even) td{background:#f5f7fc}
+#station tr.we td{background:var(--grey)}
+#station tr.we td.d{color:var(--red);font-weight:bold}
+#station .foot{font-size:8pt;font-style:italic;color:#555;margin:2mm 3mm 0}
+
+/* Auswahlmenü */
+#menu{position:absolute;z-index:30;background:#fff;border:1px solid #8c98ad;border-radius:5px;box-shadow:0 5px 18px #0004;padding:5px;width:218px;font-size:13px}
+#menu .t{padding:4px 8px 6px;font-size:12px;color:#444;line-height:1.4}
+#menu button{display:flex;align-items:center;width:100%;border:0;background:none;padding:5px 8px;text-align:left;border-radius:3px}
+#menu button:hover,#menu button:focus{background:#e6ecf6}
+#menu i{width:14px;height:14px;border:1px solid #999;margin-right:8px;flex:none}
+#menu kbd{margin-left:auto;color:#667;font:11px Consolas,monospace}
+#toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:#222;color:#fff;padding:10px 18px;border-radius:5px;z-index:50;font-size:13px;max-width:90vw}
+[hidden]{display:none!important}
+body.view .edit{display:none}
+body.view #plan td.c{cursor:default}body.view #plan td.c:hover{box-shadow:none}
+body:not(.view) #viewNote{display:none}
+#viewNote{max-width:210mm;margin:14px auto 0;padding:9px 14px;background:#fff;border:1px solid #c9cfda;border-radius:4px;font-size:12px}
+body.view #checks{display:none}
+
+dialog{border:1px solid #8c98ad;border-radius:6px;padding:18px 20px;max-width:96vw;font-size:13px}
+dialog::backdrop{background:#0005}
+dialog h2{height:auto;font-size:16px;line-height:1.3;margin-bottom:6px}
+dialog p{margin:0 0 12px;max-width:85ch;line-height:1.5;color:#444}
+dialog table{width:auto;table-layout:auto}
+dialog th{font-size:11px;text-align:left;padding:4px 5px;vertical-align:bottom}
+dialog td{padding:3px 4px}
+dialog input[type=text]{width:130px}dialog input.k{width:54px}
+dialog h3{font-size:13px;color:var(--navy);margin:16px 0 4px}
+dialog .mid{text-align:center}
+dialog input[type=checkbox]{width:17px;height:17px}
+dialog .foot{display:flex;gap:8px;margin-top:14px}
+
+@page{size:A4 portrait;margin:0}
+@media print{
+  body{background:#fff}
+  *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  #bar,#checks,#viewNote,#menu,#toast,dialog{display:none!important}
+  .sheet{margin:0;box-shadow:none;height:296.5mm;min-height:0;overflow:hidden;break-after:page}
+  .sheet:last-of-type{break-after:auto}
+  #plan td.sel{box-shadow:none!important}
+}
+</style>
+</head>
+<body>
+<div id="bar">
+  <button id="prev" title="Vorheriger Monat" aria-label="Vorheriger Monat">◀</button>
+  <select id="month" aria-label="Monat"></select>
+  <select id="year" aria-label="Jahr"></select>
+  <button id="next" title="Nächster Monat" aria-label="Nächster Monat">▶</button>
+  <button class="edit" id="undo" title="Strg+Z">Rückgängig</button>
+  <span class="right">
+  <button class="edit" id="clear">Leeren</button>
+  <button class="edit" id="rand">Zufällig verteilen</button>
+  <button class="edit" id="staffBtn">Ärzte bearbeiten</button>
+  <button class="edit" id="save">Sicherung speichern</button>
+  <button class="edit" id="load">Sicherung laden</button>
+  <input type="file" id="file" accept=".json" hidden>
+  <button class="edit" id="share">Link teilen</button>
+  <button id="print" class="main">Drucken / PDF</button>
+  </span>
+</div>
+<div id="viewNote"></div>
+<div id="checks" role="status"></div>
+
+<section class="sheet" id="page1">
+  <h1 id="t1"></h1>
+  <table id="plan"></table>
+  <div id="legend">
+    <span><i style="background:#5f7fa8"></i>D = 24-h-Dienst</span>
+    <span><i style="background:#eee"></i>frei = nach Dienst</span>
+    <span><i style="background:#fce4ec"></i>KS/ST = Kreißsaal + Station</span>
+    <span><i style="background:#e8e9f5"></i>MVZ</span>
+    <span><i style="background:#e2f1fd"></i>OP</span>
+    <span><i style="background:#fff099"></i>U = Urlaub</span>
+    <span><i style="background:#f5f5f5"></i>– = nicht anwesend</span>
+    <span><i style="background:#d9d9d9"></i>WE/Feiertag</span>
+  </div>
+  <h2>Statistik / Fairness</h2>
+  <table id="stat"></table>
+</section>
+
+<section class="sheet" id="station">
+  <h1 id="t2"></h1>
+  <p class="sub"><span id="subClinic"></span>Vordergrund = 24-h-Dienst · Hintergrund = Oberarzt</p>
+  <table id="stTable"></table>
+  <p class="foot">Grau = Wochenende / Feiertag</p>
+</section>
+
+<div id="menu" hidden></div>
+<div id="toast" role="alert" hidden></div>
+<dialog id="staffDlg"></dialog>
+<dialog id="randDlg"></dialog>
+<dialog id="shareDlg"></dialog>
+<dialog id="openDlg"></dialog>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const MONTHS = ['Januar','Februar','März','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember'];
+const DAYS = ['So','Mo','Di','Mi','Do','Fr','Sa'];
+const KEY = 'dienstplan-v1', START = '2027-01', LAST_YEAR = 2032;
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const pad = n => String(n).padStart(2, '0');
+
+/* ---------- Datum & Feiertage Bayern ---------- */
+const toDate = iso => new Date(iso + 'T12:00:00Z');
+const addDays = (iso, n) => { const d = toDate(iso); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+const dow = iso => toDate(iso).getUTCDay();
+const short = iso => iso.slice(8) + '.' + iso.slice(5, 7) + '.';
+function monthDays(ym) {
+  const [y, m] = ym.split('-').map(Number), n = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  return Array.from({length: n}, (_, i) => `${ym}-${pad(i + 1)}`);
+}
+function shiftMonth(ym, n) {
+  const [y, m] = ym.split('-').map(Number), t = y * 12 + m - 1 + n;
+  return `${Math.floor(t / 12)}-${pad(t % 12 + 1)}`;
+}
+function easter(y) {
+  const a = y % 19, b = Math.floor(y / 100), c = y % 100, d = b >> 2, e = b % 4,
+    f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3), h = (19 * a + b - d - g + 15) % 30,
+    i = c >> 2, k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451),
+    n = h + l - 7 * m + 114;
+  return `${y}-${pad(Math.floor(n / 31))}-${pad(n % 31 + 1)}`;
+}
+const holCache = {};
+function holidays(y) {
+  if (holCache[y]) return holCache[y];
+  const e = easter(y);
+  return holCache[y] = {
+    [`${y}-01-01`]: 'Neujahr', [`${y}-01-06`]: 'Heilige Drei Könige',
+    [addDays(e, -2)]: 'Karfreitag', [addDays(e, 1)]: 'Ostermontag', [`${y}-05-01`]: 'Tag der Arbeit',
+    [addDays(e, 39)]: 'Christi Himmelfahrt', [addDays(e, 50)]: 'Pfingstmontag', [addDays(e, 60)]: 'Fronleichnam',
+    [`${y}-08-15`]: 'Mariä Himmelfahrt', [`${y}-10-03`]: 'Tag der Deutschen Einheit',
+    [`${y}-11-01`]: 'Allerheiligen', [`${y}-12-25`]: '1. Weihnachtstag', [`${y}-12-26`]: '2. Weihnachtstag'
+  };
+}
+const holiday = iso => holidays(+iso.slice(0, 4))[iso] || '';
+const isOff = iso => dow(iso) % 6 === 0 || !!holiday(iso);
+
+/* ---------- Daten ---------- */
+const OA = ['Oberarzt 1', 'Oberarzt 2', 'Oberarzt 3', 'Oberarzt 4'];
+const CLINIC = '';
+// Startdaten: neutrale Platzhalter. Echte Namen und Pläne gehören nicht in dieses öffentliche Repository.
+function seed() {
+  const colors = ['#ffd6de', '#c9e4ff', '#d3f5d0', '#ffe7b5', '#e2d4f7', '#cdf0f0'];
+  return {
+    v: 2,
+    staff: colors.map((color, i) => ({id: 'A' + (i + 1), k: 'A' + (i + 1), name: 'Arzt ' + (i + 1), color, absent: false, from: '', to: ''})),
+    clinic: CLINIC, oa: [...OA], duty: {}, cells: {}, hg: {}
+  };
+}
+const isObj = x => !!x && typeof x === 'object' && !Array.isArray(x);
+const valid = s => isObj(s) && (s.v === 1 || s.v === 2) && Array.isArray(s.staff) && s.staff.every(p => p && p.id) &&
+  isObj(s.cells) && isObj(s.hg) && (s.v === 1 || (Array.isArray(s.oa) && isObj(s.duty)));
+// Ältere Daten: "D KS/ST" usw. wird "D"
+function migrate(s) {
+  s.clinic ??= CLINIC;
+  if (s.v === 2) return s;
+  for (const day of Object.values(s.cells)) for (const id in day) if (day[id].startsWith('D')) day[id] = 'D';
+  s.staff.forEach(p => delete p.base);
+  s.oa = [...OA]; s.duty = {}; s.v = 2;
+  return s;
+}
+
+let state, ym = START, sel = null, undoStack = [], storageOk = true;
+try {
+  const raw = localStorage.getItem(KEY), saved = JSON.parse(raw);
+  if (valid(saved)) {
+    if (saved.v === 1) localStorage.setItem(KEY + '-alt', raw);
+    state = migrate(saved);
+  } else state = seed();
+  const last = localStorage.getItem(KEY + '-month');
+  if (/^\d{4}-\d\d$/.test(last) && last >= START) ym = last;
+} catch { state ||= seed(); }
+
+let viewOnly = false;                                                  // Ansichtslink: nichts ändern, nichts speichern
+function persist() {
+  if (viewOnly) return;
+  try { localStorage.setItem(KEY, JSON.stringify(state)); localStorage.setItem(KEY + '-month', ym); storageOk = true; }
+  catch { storageOk = false; }
+}
+function snapshot() { undoStack.push(JSON.stringify(state)); if (undoStack.length > 100) undoStack.shift(); }
+function undo() { if (!viewOnly && undoStack.length) { state = JSON.parse(undoStack.pop()); sel = null; closeMenu(); persist(); render(); } }
+
+const stored = (pid, iso) => state.cells[iso]?.[pid] || '';
+const hasD = (pid, iso) => stored(pid, iso) === 'D';
+const afterD = (pid, iso) => hasD(pid, addDays(iso, -1));
+// Angezeigter Wert: Tag nach Dienst ist immer "frei"
+function value(p, iso) {
+  if (afterD(p.id, iso)) return 'frei';
+  return stored(p.id, iso) || (p.absent ? '-' : '');
+}
+const active = m => state.staff.filter(p => (!p.from || p.from <= m) && (!p.to || p.to >= m));
+// Häkchen "Dienst" gilt pro Monat; ohne eigene Angabe gilt der letzte frühere Monat
+function doesDuty(pid, m) {
+  for (const k of Object.keys(state.duty).filter(k => k <= m).sort().reverse()) if (pid in state.duty[k]) return state.duty[k][pid];
+  return true;
+}
+const monthName = m => `${MONTHS[+m.slice(5) - 1]} ${m.slice(0, 4)}`;
+
+/* ---------- Eintragen ---------- */
+const HG = '@hg';
+function assign(val) {
+  if (!sel) return;
+  if (sel.pid === HG) {
+    snapshot();
+    for (const d of selDays()) if (val) state.hg[d] = val; else delete state.hg[d];
+    closeMenu(); persist(); render(); return;
+  }
+  const p = state.staff.find(x => x.id === sel.pid), days = selDays();
+  const isWork = ['OP', 'MVZ', 'KS/ST'].includes(val), isD = val === 'D';
+  if (isD && !doesDuty(p.id, ym)) return toast(`${p.name} macht im ${monthName(ym)} keinen Dienst. Das Häkchen „Dienst“ steht unter „Ärzte bearbeiten“.`);
+  if (isD && days.length > 1) return toast('Dienst bitte einzeln eintragen: nach jedem Dienst ist der nächste Tag frei.');
+  // Gesperrt ist der Tag nach Dienst, außer dieser Dienst wird gerade mit überschrieben
+  const targets = [];
+  for (const d of days) if ((!afterD(p.id, d) || targets.includes(addDays(d, -1))) && !(isWork && isOff(d))) targets.push(d);
+  if (!targets.length) {
+    const d = days[0];
+    return toast(afterD(p.id, d) ? `${p.name} hat am ${short(addDays(d, -1))} Dienst, der ${short(d)} ist deshalb frei.`
+      : 'OP, MVZ und KS/ST gibt es nur an Werktagen.');
+  }
+  if (isD && hasD(p.id, addDays(targets[0], 1)))
+    return toast(`${p.name} hat schon am ${short(addDays(targets[0], 1))} Dienst. Zwei Dienste hintereinander sind nicht möglich.`);
+  snapshot();
+  for (const d of targets) {
+    const day = state.cells[d] ||= {};
+    if (val) day[p.id] = val; else delete day[p.id];
+  }
+  closeMenu(); persist(); render();
+}
+const selDays = () => { const a = Math.min(sel.a, sel.b), b = Math.max(sel.a, sel.b); return monthDays(ym).slice(a, b + 1); };
+
+/* ---------- Statistik ---------- */
+function stats(p, m) {
+  const r = {d: 0, modo: 0, fs: 0, sa: 0, so: 0, we: 0, ks: 0, op: 0, mvz: 0};
+  if (m < START) return r;                                             // Statistik beginnt mit Januar 2027
+  for (const iso of monthDays(m)) {
+    const v = value(p, iso), w = dow(iso);
+    if (v === 'D') {
+      r.d++;
+      if (w >= 1 && w <= 4) r.modo++;
+      if (w === 6) r.sa++;
+      if (w === 0) { r.so++; if (hasD(p.id, addDays(iso, -2))) r.fs++; }
+      if (isOff(iso)) r.we++;
+    }
+    if (v === 'KS/ST') r.ks++;
+    if (v === 'OP') r.op++;
+    if (v === 'MVZ') r.mvz++;
+  }
+  return r;
+}
+// Summe der letzten 3 Monate: angezeigter Monat und die zwei davor
+function last3(p) {
+  const t = {d: 0, fs: 0, sa: 0};
+  for (const n of [-2, -1, 0]) { const s = stats(p, shiftMonth(ym, n)); t.d += s.d; t.fs += s.fs; t.sa += s.sa; }
+  return t;
+}
+
+/* ---------- Zufällig verteilen ---------- */
+const rnd = n => Math.floor(Math.random() * n);
+const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = rnd(i + 1); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+
+// Dienste: jeder Tag eine Person. Harte Regeln über Kandidaten und hohe Kosten, Fairness über Quadratsummen.
+function planDuty(days, staff, blocked) {
+  const pool = staff.filter(p => doesDuty(p.id, ym)), n = days.length, off = days.map(isOff), wd = days.map(dow);
+  const next = addDays(days[n - 1], 1);
+  const cand = days.map((d, i) => pool.map((p, j) => j).filter(j =>
+    !blocked(pool[j], d) && !(i === 0 && afterD(pool[j].id, d)) && !(i === n - 1 && hasD(pool[j].id, next))));
+  const leave = days.map((d, i) => pool.map(p => i < n - 1 && blocked(p, days[i + 1])));
+  // Bisherige Last der zwei Vormonate entscheidet nur, wer bei ungerader Zahl mehr bekommt
+  const past = pool.map(p => {
+    const ms = [-2, -1].map(k => stats(p, shiftMonth(ym, k))).filter(s => s.d);
+    return ms.length ? ['d', 'fs', 'sa'].map(k => ms.reduce((a, s) => a + s[k], 0) / ms.length) : null;
+  });
+  const known = past.filter(Boolean), mean = [0, 1, 2].map(k => known.length ? known.reduce((a, x) => a + x[k], 0) / known.length : 0);
+  const bias = past.map(x => x ? x.map((v, k) => v - mean[k]) : [0, 0, 0]);
+  const prevD = [3, 2, 1].reduce((o, k) => (o[-k] = pool.map(p => hasD(p.id, addDays(days[0], -k))), o), {});
+  const had = (a, i, j) => i >= 0 ? a[i] === j : prevD[i][j];
+  const friKnown = days.map((d, i) => i >= 2 || prevD[i - 2].some(Boolean));
+  const cost = a => {
+    let c = 0; const cnt = pool.map(() => [0, 0, 0, 0]);
+    for (let i = 0; i < n; i++) {
+      const j = a[i]; if (j < 0) { c += 5000; continue; }
+      const k = cnt[j]; k[0]++; if (off[i]) k[3]++; if (wd[i] === 6) k[2]++;
+      if (had(a, i - 1, j)) c += 20000;
+      if (had(a, i - 2, j)) { if (wd[i] === 0) k[1]++; else c += 25; }
+      else if (wd[i] === 0 && friKnown[i]) c += 60;                    // Fr + So gehören zusammen
+      if (had(a, i - 3, j)) c += 6;
+      if (leave[i][j]) c += 40;                                        // nicht direkt vor Urlaub
+    }
+    cnt.forEach((k, j) => {
+      c += 10 * k[0] * k[0] + 4 * k[0] * bias[j][0] + 12 * k[1] * k[1] + 8 * k[1] * bias[j][1] +
+        12 * k[2] * k[2] + 8 * k[2] * bias[j][2] + 6 * k[3] * k[3];
+    });
+    return c;
+  };
+  const pick = i => cand[i].length ? cand[i][rnd(cand[i].length)] : -1;
+  let best = null, bestC = Infinity;
+  for (let run = 0; run < 3; run++) {
+    let a = days.map((d, i) => pick(i)), c = cost(a);
+    if (c < bestC) { best = a; bestC = c; }
+    const steps = 12000;
+    for (let s = 0; s < steps; s++) {
+      const T = 80 * Math.pow(0.005, s / steps), b = a.slice(), i = rnd(n), r = Math.random();
+      if (r < .4) b[i] = pick(i);
+      else if (r < .75) { const x = rnd(n); if (cand[i].includes(a[x]) && cand[x].includes(a[i])) { b[i] = a[x]; b[x] = a[i]; } }
+      else { const j = pick(i), f = wd[i] === 5 ? i + 2 : wd[i] === 0 ? i - 2 : -1; b[i] = j; if (f >= 0 && f < n && cand[f].includes(j)) b[f] = j; }
+      const cb = cost(b);
+      if (cb <= c || Math.random() < Math.exp((c - cb) / T)) { a = b; c = cb; if (c < bestC) { best = a; bestC = c; } }
+    }
+  }
+  // Notfalls Tag offen lassen, nie zwei Dienste hintereinander
+  const out = best.slice();
+  out.forEach((j, i) => { if (i && j >= 0 && out[i - 1] === j) out[i] = -1; });
+  return out.map(j => j < 0 ? null : pool[j].id);
+}
+
+// Arbeitsplätze an Werktagen: Reihenfolge der Besetzung je Wochentag (mittwochs kein OP)
+const NEED = {
+  3: ['KS/ST', 'MVZ', 'MVZ', 'KS/ST', 'MVZ'],
+  5: ['KS/ST', 'MVZ', 'OP', 'MVZ', 'MVZ', 'OP'],
+  x: ['KS/ST', 'MVZ', 'OP', 'MVZ', 'OP', 'MVZ']
+};
+function planWork(days, staff, duty, blocked) {
+  const plan = days.map((d, i) => {
+    if (isOff(d)) return null;
+    const free = shuffle(staff.filter(p => !p.absent && !blocked(p, d) && duty[i] !== p.id &&
+      (i ? duty[i - 1] !== p.id : !afterD(p.id, d))).map(p => p.id));
+    const need = NEED[dow(d)] || NEED.x;
+    return free.map((id, k) => [id, need[k % need.length]]);
+  });
+  const rows = plan.filter(r => r && r.length > 1), cnt = {}, avail = {}, total = {};
+  let all = 0;
+  for (const r of plan) for (const [id, w] of r || []) {
+    (cnt[id] ||= {})[w] = (cnt[id][w] || 0) + 1; avail[id] = (avail[id] || 0) + 1; total[w] = (total[w] || 0) + 1; all++;
+  }
+  const dev = (id, w) => { const x = (cnt[id][w] || 0) - total[w] * avail[id] / all; return x * x; };
+  if (rows.length) for (let s = 0; s < 20000; s++) {
+    const r = rows[rnd(rows.length)], x = r[rnd(r.length)], y = r[rnd(r.length)];
+    if (x[1] === y[1]) continue;
+    const f = () => dev(x[0], x[1]) + dev(x[0], y[1]) + dev(y[0], x[1]) + dev(y[0], y[1]);
+    const swap = () => {
+      cnt[x[0]][x[1]]--; cnt[y[0]][y[1]]--; [x[1], y[1]] = [y[1], x[1]];
+      for (const z of [x, y]) cnt[z[0]][z[1]] = (cnt[z[0]][z[1]] || 0) + 1;
+    };
+    const old = f(); swap();
+    if (s > 2000 && f() > old + 1e-9) swap();
+  }
+  return plan;
+}
+
+// Hintergrund: Fr bis So eine Person, der Rest gleichmäßig
+function planHg(days) {
+  const names = state.oa, res = {}; if (!names.length) return res;
+  const tot = {}, we = {}, past = {};
+  names.forEach(n => tot[n] = we[n] = past[n] = 0);
+  for (const k of [-2, -1]) for (const d of monthDays(shiftMonth(ym, k))) if (state.hg[d] in past && isOff(d)) past[state.hg[d]]++;
+  const take = (block, name) => block.forEach(d => { res[d] = name; tot[name]++; if (isOff(d)) we[name]++; });
+  const least = key => shuffle([...names]).reduce((a, b) => key(b) < key(a) ? b : a);
+  const blocks = [];
+  days.forEach((d, i) => { const w = dow(d); if (w === 5 || (i === 0 && w % 6 === 0)) blocks.push(days.slice(i, i + (w === 5 ? 3 : w === 6 ? 2 : 1))); });
+  let lastWe = null;
+  if (blocks.length && dow(blocks[0][0]) !== 5) {                      // Wochenende begann im Vormonat
+    const b = blocks.shift(), prev = state.hg[addDays(b[0], -1)];
+    lastWe = names.includes(prev) ? prev : least(n => past[n]); take(b, lastWe);
+  }
+  for (const b of blocks) { const x = least(n => we[n] * 100 + past[n] + (n === lastWe ? 50 : 0)); take(b, x); lastWe = x; }
+  for (const d of shuffle(days.filter(d => !res[d] && isOff(d)))) take([d], least(n => we[n] * 100 + tot[n]));
+  for (const d of shuffle(days.filter(d => !res[d]))) take([d], least(n => tot[n]));
+  return res;
+}
+
+function randomize(keep) {
+  const days = monthDays(ym), staff = active(ym);
+  snapshot();
+  const kept = {};
+  for (const d of days) {
+    const old = state.cells[d] || {}; kept[d] = {};
+    if (keep) for (const id in old) if (['U', 'frei', '-'].includes(old[id])) kept[d][id] = old[id];
+    state.cells[d] = {...kept[d]}; delete state.hg[d];
+  }
+  const blocked = (p, d) => !!kept[d]?.[p.id];
+  const duty = planDuty(days, staff, blocked);
+  planWork(days, staff, duty, blocked).forEach((r, i) => (r || []).forEach(([id, w]) => state.cells[days[i]][id] = w));
+  duty.forEach((id, i) => { if (id) state.cells[days[i]][id] = 'D'; });
+  Object.assign(state.hg, planHg(days));
+  sel = null; persist(); render();
+  toast(`Vorschlag für ${monthName(ym)} eingetragen. „Rückgängig“ holt den vorherigen Plan zurück.`);
+}
+function clearMonth() {
+  snapshot();
+  for (const d of monthDays(ym)) { delete state.cells[d]; delete state.hg[d]; }
+  sel = null; persist(); render();
+  toast(`${monthName(ym)} ist leer. „Rückgängig“ holt den vorherigen Plan zurück.`);
+}
+$('clear').onclick = () => {
+  closeMenu();
+  if (!monthDays(ym).some(d => state.hg[d] || Object.keys(state.cells[d] || {}).length)) return toast(`${monthName(ym)} ist schon leer.`);
+  $('randDlg').innerHTML = `<h2>${monthName(ym)} leeren?</h2>
+    <p style="max-width:56ch">Alle Einträge in diesem Monat werden gelöscht, auch Urlaub und Hintergrund. Andere Monate bleiben unverändert.</p>
+    <div class="foot"><button data-r="no">Abbrechen</button><span style="flex:1"></span><button data-r="clear" class="main">Leeren</button></div>`;
+  $('randDlg').showModal();
+};
+$('rand').onclick = () => {
+  closeMenu();
+  const staff = active(ym), days = monthDays(ym);
+  if (!staff.some(p => doesDuty(p.id, ym))) return toast('Bitte zuerst unter „Ärzte bearbeiten“ ankreuzen, wer Dienst macht.');
+  const some = days.some(d => staff.some(p => ['U', 'frei', '-'].includes(stored(p.id, d))));
+  $('randDlg').innerHTML = `<h2>${monthName(ym)} zufällig verteilen?</h2>
+    <p style="max-width:56ch">Alle Einträge in diesem Monat werden durch einen zufälligen, fairen Vorschlag ersetzt, auch der Hintergrund. Andere Monate bleiben unverändert.${some ? '<br><br>In diesem Monat sind Urlaub, frei oder „–“ eingetragen. Diese Tage können bleiben und werden dann berücksichtigt.' : ''}</p>
+    <div class="foot" style="flex-wrap:wrap"><button data-r="no">Abbrechen</button><span style="flex:1"></span>
+    <button data-r="all"${some ? '' : ' class="main"'}>Alles ersetzen</button>${some ? '<button data-r="keep" class="main">Urlaub, frei und „–“ behalten</button>' : ''}</div>`;
+  $('randDlg').showModal();
+};
+$('randDlg').addEventListener('click', e => {
+  const r = e.target.dataset?.r; if (!r) return;
+  $('randDlg').close();
+  if (r === 'clear') clearMonth(); else if (r !== 'no') randomize(r === 'keep');
+});
+
+/* ---------- Anzeige ---------- */
+const cls = v => !v ? 'leer' : v === 'KS/ST' ? 'KS' : v === '-' ? 'x' : v;
+const label = v => v === '-' ? '–' : v;
+
+function render() {
+  const [y, m] = ym.split('-').map(Number), days = monthDays(ym), staff = active(ym), name = monthName(ym);
+  document.title = `Dienstplan_${MONTHS[m - 1]}_${y}`;
+  $('month').value = m; $('year').value = y;
+  $('prev').disabled = ym <= START; $('next').disabled = ym >= `${LAST_YEAR}-12`;
+  $('undo').disabled = !undoStack.length;
+  $('t1').textContent = `Dienstplan ${name}${state.clinic ? ' · ' + state.clinic : ''}`;
+  $('t2').textContent = `Dienstplan ${name} – Station`;
+  $('subClinic').textContent = state.clinic ? state.clinic + ' · ' : '';
+  $('page1').style.setProperty('--row', Math.min(6.2, (276 - 10 - 9 - 7 - 8 - 7 - 5.7 * staff.length) / 31).toFixed(2) + 'mm');
+  const chosen = sel ? selDays() : [], on = (pid, iso) => sel?.pid === pid && chosen.includes(iso) ? ' sel' : '';
+
+  $('plan').innerHTML = `<colgroup><col style="width:8.5%"><col style="width:6.5%">${staff.map(() => '<col>').join('')}<col style="width:13%"></colgroup>
+    <thead><tr><th>Datum</th><th>Tag</th>${staff.map(p => `<th class="p" style="background:${esc(p.color || "#d0dcf5")}">${esc(p.name)}<br>(${esc(p.k)})</th>`).join('')}<th>Hintergrund<br>(OA)</th></tr></thead><tbody>` +
+    days.map((iso, i) => {
+      const h = holiday(iso);
+      return `<tr class="${isOff(iso) ? 'we' : ''}"><th title="${esc(h)}">${short(iso)}</th><th title="${esc(h)}">${DAYS[dow(iso)]}${h ? ' FT' : ''}</th>` +
+        staff.map(p => { const v = value(p, iso); return `<td class="c ${esc(cls(v))}${on(p.id, iso)}" data-p="${esc(p.id)}" data-i="${i}">${esc(label(v))}</td>`; }).join('') +
+        `<td class="c hg${on(HG, iso)}" data-p="${HG}" data-i="${i}">${esc(state.hg[iso])}</td></tr>`;
+    }).join('') + '</tbody>';
+
+  const mon = k => MONTHS[+k.slice(5) - 1].slice(0, 3), first = shiftMonth(ym, -2) < START ? START : shiftMonth(ym, -2);
+  const span = first === ym ? mon(ym) : `${mon(first)}–${mon(ym)}`;
+  $('stat').innerHTML = `<colgroup><col style="width:18%"></colgroup><thead><tr>${['Arzt/Ärztin', 'Dienste<br>gesamt', 'Mo–Do', 'Fr+So-<br>WE', 'Sa', 'So', 'WE/FT-<br>Tage', 'KS/ST', 'OP', 'MVZ', `Σ Dienste<br>${span}`, `Σ Fr+So<br>${span}`, `Σ Sa<br>${span}`].map(t => `<th>${t}</th>`).join('')}</tr></thead><tbody>` +
+    staff.map(p => {
+      const s = stats(p, ym), c = last3(p);
+      return `<tr><th style="background:${esc(p.color || "#d0dcf5")}">${esc(p.name)} (${esc(p.k)})</th><td class="b">${s.d}</td><td>${s.modo}</td><td class="b">${s.fs}</td><td class="b">${s.sa}</td><td>${s.so}</td><td>${s.we}</td><td>${s.ks}</td><td>${s.op}</td><td>${s.mvz}</td><td class="sum">${c.d}</td><td class="sum">${c.fs}</td><td class="sum">${c.sa}</td></tr>`;
+    }).join('') + '</tbody>';
+
+  const onDuty = iso => staff.filter(p => value(p, iso) === 'D').map(p => p.name);
+  $('stTable').innerHTML = `<colgroup><col style="width:19%"><col style="width:19%"><col style="width:31%"><col></colgroup><thead><tr><th>Datum</th><th>Tag</th><th>Vordergrund</th><th>Hintergrunddienst</th></tr></thead><tbody>` +
+    days.map(iso => `<tr class="${isOff(iso) ? 'we' : ''}"><td class="d">${short(iso)}${y}</td><td class="d">${DAYS[dow(iso)]}${holiday(iso) ? ' · Feiertag' : ''}</td><td><b>${esc(onDuty(iso).join(' / '))}</b></td><td>${esc(state.hg[iso])}</td></tr>`).join('') + '</tbody>';
+
+  const list = a => a.length === days.length ? 'alle Tage' : a.map(short).join(' ');
+  const none = days.filter(d => !onDuty(d).length), many = days.filter(d => onDuty(d).length > 1), noHg = days.filter(d => !state.hg[d]), msg = [];
+  const wrong = staff.filter(p => !doesDuty(p.id, ym) && days.some(d => value(p, d) === 'D')).map(p => p.name);
+  if (!storageOk) msg.push('<b>Der Browser speichert nicht.</b> Bitte „Sicherung speichern“ benutzen.');
+  if (none.length) msg.push(`<b>Ohne Dienst (${none.length}):</b> ${list(none)}`);
+  if (noHg.length) msg.push(`<b>Ohne Hintergrund (${noHg.length}):</b> ${list(noHg)}`);
+  if (many.length) msg.push(`<b>Mehr als ein Dienst:</b> ${many.map(d => `${short(d)} (${esc(onDuty(d).join(', '))})`).join(' ')}`);
+  if (wrong.length) msg.push(`<b>Dienst eingetragen, aber kein Häkchen „Dienst“:</b> ${esc(wrong.join(', '))}`);
+  $('checks').innerHTML = msg.join('<br>') || 'Jeder Tag hat genau einen Dienst und einen Hintergrund.';
+  $('checks').className = msg.length ? '' : 'ok';
+}
+
+function go(m) {
+  if (m < START || m > `${LAST_YEAR}-12`) return;
+  ym = m; sel = null; closeMenu(); persist(); render();
+}
+
+/* ---------- Menü ---------- */
+const OPTIONS = [
+  ['D', 'D (Dienst)', 'D', '#5f7fa8'], ['OP', 'OP', 'O', '#e2f1fd', 1], ['MVZ', 'MVZ', 'M', '#e8e9f5', 1], ['KS/ST', 'KS/ST', 'K', '#fce4ec', 1],
+  ['U', 'U (Urlaub)', 'U', '#fff099'], ['frei', 'frei', 'F', '#eee'], ['-', '– (nicht anwesend)', '-', '#f5f5f5'], ['', 'leeren', 'Entf', '#fff']];
+function openMenu() {
+  const hg = sel.pid === HG, p = hg ? {name: 'Hintergrund'} : state.staff.find(x => x.id === sel.pid), days = selDays(), one = days.length === 1;
+  const cell = document.querySelector(`#plan td[data-p="${CSS.escape(sel.pid)}"][data-i="${sel.b}"]`);
+  let html = `<div class="t"><b>${esc(p.name)}</b>, ${one ? short(days[0]) : short(days[0]) + ' bis ' + short(days.at(-1))}</div>`;
+  if (hg) html += state.oa.map((n, i) => `<button data-v="${esc(n)}">${esc(n)}<kbd>${i < 9 ? i + 1 : ''}</kbd></button>`).join('') +
+    '<button data-other="1">anderer Name …</button><button data-v="">leeren<kbd>Entf</kbd></button>';
+  else if (one && afterD(p.id, days[0])) html += `<div class="t">Frei nach dem 24-h-Dienst am ${short(addDays(days[0], -1))} Um das zu ändern, den Dienst entfernen.</div>`;
+  else {
+    const off = days.every(isOff), noD = !one || !doesDuty(p.id, ym);
+    html += OPTIONS.filter(o => !(off && o[4]) && !(noD && o[0] === 'D'))
+      .map(o => `<button data-v="${o[0]}"><i style="background:${o[3]}"></i>${o[1]}<kbd>${o[2]}</kbd></button>`).join('');
+  }
+  const menu = $('menu'); menu.innerHTML = html; menu.hidden = false;
+  const r = cell.getBoundingClientRect(), w = menu.offsetWidth, h = menu.offsetHeight;
+  let left = r.right + 4, top = r.top;
+  if (left + w > innerWidth - 8) left = Math.max(8, r.left - w - 4);
+  if (top + h > innerHeight - 8) top = Math.max(8, innerHeight - h - 8);
+  menu.style.left = left + scrollX + 'px'; menu.style.top = top + scrollY + 'px';
+}
+function closeMenu() { $('menu').hidden = true; }
+let toastTimer;
+function toast(t) { $('toast').textContent = t; $('toast').hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => $('toast').hidden = true, 5000); }
+
+/* ---------- Ereignisse ---------- */
+$('plan').addEventListener('click', e => {
+  const td = e.target.closest('td.c'); if (!td || viewOnly) return;
+  document.activeElement?.blur();
+  const i = +td.dataset.i, pid = td.dataset.p;
+  if (e.shiftKey && sel?.pid === pid) sel.b = i; else sel = {pid, a: i, b: i};
+  render(); openMenu();
+});
+$('menu').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.other) { const n = prompt('Name für den Hintergrund:')?.trim(); if (n) assign(n); }
+  else assign(b.dataset.v);
+});
+document.addEventListener('mousedown', e => { if (!e.target.closest('#menu, td.c')) closeMenu(); });
+document.addEventListener('keydown', e => {
+  if (viewOnly || document.querySelector('dialog[open]') || e.target.matches('input, select')) return;
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); return undo(); }
+  if (e.ctrlKey || e.metaKey || e.altKey || !sel) return;
+  const move = {ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0]}[e.key];
+  if (move) {
+    e.preventDefault(); closeMenu();
+    const cols = [...active(ym).map(p => p.id), HG], n = monthDays(ym).length, i = Math.min(n - 1, Math.max(0, sel.b + move[1]));
+    if (e.shiftKey && move[1]) sel.b = i;
+    else sel = {pid: cols[Math.min(cols.length - 1, Math.max(0, cols.indexOf(sel.pid) + move[0]))], a: i, b: i};
+    render(); document.querySelector('td.sel')?.scrollIntoView({block: 'nearest'}); return;
+  }
+  if (e.key === 'Escape') { if ($('menu').hidden) { sel = null; render(); } else closeMenu(); return; }
+  if (e.key === 'Enter' && !e.target.closest('button')) { e.preventDefault(); return openMenu(); }
+  const k = e.key.toLowerCase(), del = k === 'delete' || k === 'backspace';
+  const v = del ? '' : sel.pid === HG ? (/^[1-9]$/.test(k) ? state.oa[k - 1] : undefined)
+    : {d: 'D', o: 'OP', m: 'MVZ', k: 'KS/ST', u: 'U', f: 'frei', '-': '-'}[k];
+  if (v !== undefined) { e.preventDefault(); assign(v); }
+});
+$('prev').onclick = () => go(shiftMonth(ym, -1));
+$('next').onclick = () => go(shiftMonth(ym, 1));
+$('month').onchange = $('year').onchange = () => go(`${$('year').value}-${pad($('month').value)}`);
+$('undo').onclick = undo;
+$('print').onclick = () => { closeMenu(); print(); };
+$('save').onclick = () => {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(state, null, 1)], {type: 'application/json'}));
+  a.download = `Dienstplan_Sicherung_${new Date().toLocaleDateString('sv')}.json`; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+};
+$('load').onclick = () => $('file').click();
+$('file').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  try {
+    const s = JSON.parse(await f.text()); if (!valid(s)) throw 0;
+    const next = migrate(s);
+    snapshot(); state = next; sel = null; persist(); render(); toast('Sicherung geladen. „Rückgängig“ stellt den vorherigen Stand wieder her.');
+  } catch { toast('Diese Datei ist keine Dienstplan-Sicherung.'); }
+};
+
+/* ---------- Ärzte bearbeiten ---------- */
+let draft, draftOa, removed, draftClinic;
+function staffDialog() {
+  $('staffDlg').innerHTML = `<h2>Ärzte bearbeiten</h2>
+  <p>Das Häkchen „Dienst“ gilt für ${monthName(ym)} und danach, bis Sie es in einem späteren Monat ändern. Ohne Häkchen gibt es kein D in der Auswahl. „Meist –“ füllt leere Tage mit „–“, z. B. für jemanden, der nur zu Diensten kommt. Neue Personen erscheinen ab ${monthName(ym)}, gelöschte bleiben in früheren Monaten stehen.</p>
+  <h3>Klinik</h3>
+  <input type="text" id="clinic" style="width:320px" value="${esc(draftClinic)}" aria-label="Name der Klinik">
+  <h3>Assistenzärzte</h3>
+  <table><thead><tr><th></th><th>Name</th><th>Kürzel</th><th>Farbe</th><th>Dienst</th><th>Meist –</th><th></th></tr></thead><tbody id="aaRows">
+  ${draft.map((p, i) => `<tr data-n="${i}"><td><button data-a="up" title="Nach links" aria-label="Nach links" ${i ? '' : 'disabled'}>▲</button></td>
+   <td><input type="text" data-f="name" value="${esc(p.name)}" aria-label="Name"></td><td><input type="text" class="k" data-f="k" value="${esc(p.k)}" aria-label="Kürzel"></td>
+   <td><input type="color" data-f="color" value="${esc(p.color || "#d0dcf5")}" aria-label="Farbe"></td>
+   <td class="mid"><input type="checkbox" data-f="duty" ${p.duty ? 'checked' : ''} aria-label="Macht Dienst"></td>
+   <td class="mid"><input type="checkbox" data-f="absent" ${p.absent ? 'checked' : ''} aria-label="Meist nicht anwesend"></td>
+   <td><button data-a="del">Löschen</button></td></tr>`).join('')}
+  </tbody></table><button data-a="add">Assistenzarzt hinzufügen</button>
+  <h3>Oberärzte (nur Hintergrund)</h3>
+  <table><tbody id="oaRows">${draftOa.map((o, i) => `<tr data-o="${i}"><td><input type="text" data-f="name" value="${esc(o.name)}" aria-label="Name Oberarzt"></td><td><button data-a="delOa">Löschen</button></td></tr>`).join('')}</tbody></table>
+  <button data-a="addOa">Oberarzt hinzufügen</button>
+  <div class="foot"><span style="flex:1"></span><button data-a="cancel">Abbrechen</button><button data-a="ok" class="main">Übernehmen</button></div>`;
+}
+$('staffBtn').onclick = () => {
+  closeMenu(); removed = []; draftClinic = state.clinic;
+  draft = active(ym).map(p => ({...p, duty: doesDuty(p.id, ym)})); draftOa = state.oa.map(n => ({old: n, name: n}));
+  staffDialog(); $('staffDlg').showModal();
+};
+$('staffDlg').addEventListener('input', e => {
+  if (e.target.id === 'clinic') { draftClinic = e.target.value; return; }
+  const t = e.target, tr = t.closest('tr'), p = tr?.dataset.o !== undefined ? draftOa[tr.dataset.o] : draft[tr?.dataset.n];
+  if (p) p[t.dataset.f] = t.type === 'checkbox' ? t.checked : t.value;
+});
+$('staffDlg').addEventListener('click', e => {
+  const a = e.target.dataset?.a; if (!a) return;
+  const tr = e.target.closest('tr'), i = +tr?.dataset.n;
+  if (a === 'cancel') return $('staffDlg').close();
+  if (a === 'up') draft.splice(i - 1, 0, draft.splice(i, 1)[0]);
+  if (a === 'add') draft.push({id: 'p' + Date.now().toString(36) + rnd(1e6), k: '', name: '', color: ['#d9e8c5', '#f7d9c4', '#d0dcf5', '#f3d1ec'][draft.length % 4], absent: false, from: ym, to: '', duty: true});
+  if (a === 'addOa') draftOa.push({old: null, name: ''});
+  if (a === 'delOa') draftOa.splice(+tr.dataset.o, 1);
+  if (a === 'del') {
+    const p = draft[i], used = Object.entries(state.cells).some(([d, c]) => d >= ym && c[p.id]);
+    if (used && !confirm(`${p.name} ab ${monthName(ym)} entfernen? Die Einträge ab diesem Monat werden gelöscht, frühere Monate bleiben.`)) return;
+    removed.push(p.id); draft.splice(i, 1);
+  }
+  if (a === 'ok') {
+    [...draft, ...draftOa].forEach(p => p.name = p.name.trim()); draft.forEach(p => p.k = p.k.trim());
+    if ([...draft, ...draftOa].some(p => !p.name)) return alert('Bitte für jede Person einen Namen eintragen.');
+    if (new Set(draftOa.map(o => o.name)).size < draftOa.length) return alert('Zwei Oberärzte haben denselben Namen.');
+    snapshot();
+    const shown = new Set(active(ym).map(p => p.id)), others = state.staff.filter(p => !shown.has(p.id));
+    for (const p of state.staff.filter(p => removed.includes(p.id))) {
+      const earlier = Object.entries(state.cells).some(([d, c]) => d >= START && d < ym && c[p.id]);
+      for (const [d, c] of Object.entries(state.cells)) if (d >= ym) delete c[p.id];
+      if (earlier) others.push({...p, to: shiftMonth(ym, -1)});
+    }
+    const duty = state.duty[ym] ||= {};
+    const next = draft.map(({duty: x, ...p}) => { duty[p.id] = !!x; return p; });
+    // Nicht angezeigte Personen behalten ihren Platz hinter dem bisherigen Nachbarn
+    state.staff.forEach((p, i) => {
+      const o = others.find(x => x.id === p.id); if (!o) return;
+      next.splice(i ? next.findIndex(x => x.id === state.staff[i - 1].id) + 1 : 0, 0, o);
+    });
+    state.staff = next;
+    const rename = Object.fromEntries(draftOa.filter(o => o.old && o.old !== o.name).map(o => [o.old, o.name]));
+    for (const d in state.hg) if (Object.hasOwn(rename, state.hg[d])) state.hg[d] = rename[state.hg[d]];
+    state.oa = draftOa.map(o => o.name); state.clinic = draftClinic.trim();
+    sel = null; persist(); render(); return $('staffDlg').close();
+  }
+  staffDialog();
+  if (a === 'add') $('aaRows').querySelector('tr:last-child [data-f=name]').focus();
+  if (a === 'addOa') $('oaRows').querySelector('tr:last-child [data-f=name]').focus();
+});
+
+/* ---------- Link mit Passwort teilen ---------- */
+// Der Plan steckt verschlüsselt (AES-GCM, Schlüssel aus dem Passwort per PBKDF2) im Teil nach "#".
+// Dieser Teil wird vom Browser nie an einen Server geschickt.
+const PAGE = 'https://hoffmma5.github.io/dienstplan/';
+const CODE = {D: 'D', O: 'OP', M: 'MVZ', K: 'KS/ST', U: 'U', f: 'frei', '-': '-'};
+const UNCODE = Object.fromEntries(Object.entries(CODE).map(([c, v]) => [v, c]));
+// Kompakte Form: pro Monat und Person ein Zeichen je Tag, damit der Link kurz bleibt
+function pack(s) {
+  const names = [...new Set(Object.values(s.hg))], c = {}, h = {};
+  for (const [d, day] of Object.entries(s.cells)) for (const [id, v] of Object.entries(day)) {
+    if (!UNCODE[v]) continue;
+    const m = c[d.slice(0, 7)] ||= {}; (m[id] ||= Array(31).fill('.'))[+d.slice(8) - 1] = UNCODE[v];
+  }
+  for (const [d, n] of Object.entries(s.hg)) (h[d.slice(0, 7)] ||= Array(31).fill(-1))[+d.slice(8) - 1] = names.indexOf(n);
+  for (const m of Object.values(c)) for (const id in m) m[id] = m[id].join('').replace(/\.+$/, '');
+  return {s: {...s, cells: 0, hg: 0}, c, h, names, m: ym, t: new Date().toISOString()};
+}
+function unpack(p) {
+  const s = {...p.s, cells: {}, hg: {}};
+  for (const [m, ps] of Object.entries(p.c)) for (const [id, str] of Object.entries(ps))
+    [...str].forEach((x, i) => { if (CODE[x]) (s.cells[`${m}-${pad(i + 1)}`] ||= {})[id] = CODE[x]; });
+  for (const [m, a] of Object.entries(p.h)) a.forEach((n, i) => { if (n >= 0) s.hg[`${m}-${pad(i + 1)}`] = String(p.names[n]); });
+  return s;
+}
+const pipe = async (bytes, stream) => new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer());
+const b64 = u => btoa(String.fromCharCode(...u)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const unb64 = t => Uint8Array.from(atob(t.replace(/-/g, '+').replace(/_/g, '/')), x => x.charCodeAt(0));
+async function keyFor(password, salt) {
+  const raw = await crypto.subtle.importKey('raw', new TextEncoder().encode(password.trim()), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({name: 'PBKDF2', hash: 'SHA-256', salt, iterations: 600000}, raw, {name: 'AES-GCM', length: 256}, false, ['encrypt', 'decrypt']);
+}
+async function makeLink(password, view) {
+  const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
+  const plain = await pipe(new TextEncoder().encode(JSON.stringify(pack(state))), new CompressionStream('deflate-raw'));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({name: 'AES-GCM', iv}, await keyFor(password, salt), plain));
+  const all = new Uint8Array(28 + ct.length); all.set(salt); all.set(iv, 16); all.set(ct, 28);
+  return (location.protocol === 'file:' ? PAGE : location.href.split('#')[0]) + (view ? '#ansicht=' : '#plan=') + b64(all);
+}
+async function openLink(code, password) {
+  const all = unb64(code), key = await keyFor(password, all.slice(0, 16));
+  const plain = await crypto.subtle.decrypt({name: 'AES-GCM', iv: all.slice(16, 28)}, key, all.slice(28));
+  const p = JSON.parse(new TextDecoder().decode(await pipe(new Uint8Array(plain), new DecompressionStream('deflate-raw'))));
+  const s = unpack(p); if (!valid(s)) throw 0;
+  return {s: migrate(s), m: p.m, t: p.t};
+}
+function suggestPassword() {
+  const abc = 'abcdefghjkmnpqrstuvwxyz23456789';                      // 31 Zeichen, ohne leicht verwechselbare
+  const r = []; while (r.length < 16) { const x = crypto.getRandomValues(new Uint8Array(1))[0]; if (x < 248) r.push(abc[x % 31]); }
+  return r.join('').replace(/(.{4})(?=.)/g, '$1-');
+}
+async function copyText(t, input) {
+  try { await navigator.clipboard.writeText(t); return true; } catch { input.select(); return document.execCommand('copy'); }
+}
+let sharePw = '';
+$('share').onclick = () => {
+  closeMenu(); sharePw ||= suggestPassword();
+  $('shareDlg').innerHTML = `<h2>Plan als Link teilen</h2>
+    <p style="max-width:58ch">Der Link enthält den Plan mit allen Monaten, so wie er jetzt ist, und ist mit dem Passwort verschlüsselt. Nach einer Änderung bitte einen neuen Link verschicken.</p>
+    <p><label><input type="radio" name="kind" value="view" checked> <b>Nur ansehen</b>, für alle im Haus: Plan lesen und drucken, nichts ändern</label><br>
+    <label><input type="radio" name="kind" value="edit"> <b>Weiterbearbeiten</b>, für die Person, die den Plan macht: bekommt eine eigene Kopie</label></p>
+    <label>Passwort (mindestens 12 Zeichen)<br><input type="text" id="sharePw" style="width:260px" value="${esc(sharePw)}" autocomplete="off" spellcheck="false"></label>
+    <div id="shareOut"></div>
+    <div class="foot"><button data-s="close">Schließen</button><span style="flex:1"></span><button data-s="make" class="main">Link erstellen</button></div>`;
+  $('shareDlg').showModal();
+};
+$('shareDlg').addEventListener('input', e => { if (e.target.id === 'sharePw' || e.target.name === 'kind') $('shareOut').innerHTML = ''; });
+$('shareDlg').addEventListener('click', async e => {
+  const a = e.target.dataset?.s; if (!a) return;
+  if (a === 'close') return $('shareDlg').close();
+  if (a === 'copy') { e.target.textContent = await copyText($('shareUrl').value, $('shareUrl')) ? 'Kopiert' : 'Bitte mit Strg+C kopieren'; return; }
+  const pw = $('sharePw').value.trim();
+  if (pw.length < 12) { $('shareOut').innerHTML = '<p style="color:#c00000;margin:8px 0 0">Das Passwort braucht mindestens 12 Zeichen.</p>'; return; }
+  sharePw = pw; e.target.disabled = true;
+  try {
+    const url = await makeLink(pw, $('shareDlg').querySelector('[name=kind]:checked').value === 'view');
+    $('shareOut').innerHTML = `<p style="margin:12px 0 4px">Link:</p><input type="text" id="shareUrl" readonly style="width:360px" value="${esc(url)}"> <button data-s="copy">Kopieren</button>
+      <p style="max-width:58ch;margin:8px 0 0">Das Passwort getrennt vom Link schicken, z. B. per Telefon. Ein verschickter Link lässt sich nicht zurückholen.${url.length > 2000 ? ' <b>Der Link ist lang. Falls ein Programm ihn abschneidet, stattdessen „Sicherung speichern“ benutzen.</b>' : ''}</p>`;
+  } catch { $('shareOut').innerHTML = '<p style="color:#c00000">Der Link konnte in diesem Browser nicht erstellt werden. Bitte „Sicherung speichern“ benutzen.</p>'; }
+  e.target.disabled = false;
+});
+function askLink() {
+  const [, kind, code] = /^#(plan|ansicht)=([\w-]+)$/.exec(location.hash) || []; if (!code) return;
+  const view = kind === 'ansicht';
+  document.querySelectorAll('dialog[open]').forEach(d => d.close());
+  const own = !view && !viewOnly && JSON.stringify(state) !== JSON.stringify(seed());
+  $('openDlg').innerHTML = `<form><h2>Geteilten Dienstplan öffnen</h2>
+    <p style="max-width:52ch">Bitte das Passwort eingeben, das Sie zum Link bekommen haben.${own ? '<br><br><b>In diesem Browser ist schon ein Plan gespeichert. Er wird durch den geteilten ersetzt.</b> Vorher sichern, falls Sie ihn noch brauchen.' : ''}</p>
+    <input type="password" id="openPw" style="width:260px" aria-label="Passwort" autocomplete="off">
+    <p id="openErr" role="alert" style="color:#c00000;margin:8px 0 0"></p>
+    <div class="foot"><button type="button" data-o="no">Abbrechen</button>${own ? '<button type="button" data-o="save">Meinen Plan sichern</button>' : ''}<span style="flex:1"></span><button class="main">Öffnen</button></div></form>`;
+  $('openDlg').showModal(); $('openPw').focus();
+  const clearHash = () => history.replaceState(null, '', location.href.split('#')[0]);
+  $('openDlg').onclose = () => { if (!viewOnly) clearHash(); };
+  $('openDlg').querySelector('form').onsubmit = async e => {
+    e.preventDefault(); const btn = e.target.querySelector('.main'); btn.disabled = true; $('openErr').textContent = '';
+    try {
+      const {s, m, t} = await openLink(code, $('openPw').value);
+      if (view) {
+        viewOnly = true; document.body.classList.add('view');
+        $('viewNote').textContent = `Nur Ansicht${isNaN(Date.parse(t)) ? '' : ', Stand ' + new Date(t).toLocaleString('de-DE', {dateStyle: 'medium', timeStyle: 'short'}) + ' Uhr'}. Monat oben wählen, drucken mit „Drucken / PDF“.`;
+      } else if (viewOnly) return location.reload();
+      snapshot(); state = s; sel = null; closeMenu(); if (/^\d{4}-\d\d$/.test(m) && m >= START) ym = m;
+      persist(); render(); $('openDlg').close(); if (!view) toast('Geteilter Plan geöffnet. Änderungen bleiben in Ihrem Browser.');
+    } catch { $('openErr').textContent = 'Das Passwort stimmt nicht, oder der Link ist unvollständig.'; btn.disabled = false; }
+  };
+}
+$('openDlg').addEventListener('click', e => {
+  if (e.target.dataset.o === 'no') $('openDlg').close();
+  if (e.target.dataset.o === 'save') $('save').click();
+});
+addEventListener('hashchange', askLink);
+
+$('month').innerHTML = MONTHS.map((n, i) => `<option value="${i + 1}">${n}</option>`).join('');
+for (let y = 2027; y <= LAST_YEAR; y++) $('year').add(new Option(y, y));
+persist(); render(); askLink();
+</script>
+</body>
+</html>
