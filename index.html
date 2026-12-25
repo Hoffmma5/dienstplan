@@ -333,11 +333,12 @@ const rnd = n => Math.floor(Math.random() * n);
 const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = rnd(i + 1); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 
 // Dienste: jeder Tag eine Person. Harte Regeln über Kandidaten und hohe Kosten, Fairness über Quadratsummen.
+// Schon eingetragene, behaltene Dienste (stehen in state) sind fest, nur offene Tage werden verteilt.
 function planDuty(days, staff, blocked) {
-  const pool = staff.filter(p => doesDuty(p.id, ym)), n = days.length, off = days.map(isOff), wd = days.map(dow);
-  const next = addDays(days[n - 1], 1);
-  const cand = days.map((d, i) => pool.map((p, j) => j).filter(j =>
-    !blocked(pool[j], d) && !(i === 0 && afterD(pool[j].id, d)) && !(i === n - 1 && hasD(pool[j].id, next))));
+  const fixed = days.map(d => staff.find(p => hasD(p.id, d)));
+  const pool = staff.filter(p => doesDuty(p.id, ym) || fixed.includes(p)), n = days.length, off = days.map(isOff), wd = days.map(dow);
+  const cand = days.map((d, i) => fixed[i] ? [pool.indexOf(fixed[i])] : pool.map((p, j) => j).filter(j =>
+    doesDuty(pool[j].id, ym) && !blocked(pool[j], d) && !afterD(pool[j].id, d) && !hasD(pool[j].id, addDays(d, 1))));
   const leave = days.map((d, i) => pool.map(p => i < n - 1 && blocked(p, days[i + 1])));
   // Bisherige Last der zwei Vormonate entscheidet nur, wer bei ungerader Zahl mehr bekommt
   const past = pool.map(p => {
@@ -396,8 +397,7 @@ const NEED = {
 function planWork(days, staff, duty, blocked) {
   const plan = days.map((d, i) => {
     if (isOff(d)) return null;
-    const free = shuffle(staff.filter(p => !p.absent && !blocked(p, d) && duty[i] !== p.id &&
-      (i ? duty[i - 1] !== p.id : !afterD(p.id, d))).map(p => p.id));
+    const free = shuffle(staff.filter(p => !p.absent && !blocked(p, d) && !hasD(p.id, d) && !afterD(p.id, d) && duty[i] !== p.id && (!i || duty[i - 1] !== p.id)).map(p => p.id));
     const need = NEED[dow(d)] || NEED.x;
     return free.map((id, k) => [id, need[k % need.length]]);
   });
@@ -442,14 +442,17 @@ function planHg(days) {
   return res;
 }
 
-function randomize(keep) {
+const LEAVE = ['U', 'frei', '-'];
+function randomize(keepLeave, keepD) {
   const days = monthDays(ym), staff = active(ym);
   snapshot();
   const kept = {};
   for (const d of days) {
     const old = state.cells[d] || {}; kept[d] = {};
-    if (keep) for (const id in old) if (['U', 'frei', '-'].includes(old[id])) kept[d][id] = old[id];
-    state.cells[d] = {...kept[d]}; delete state.hg[d];
+    if (keepLeave) for (const id in old) if (LEAVE.includes(old[id])) kept[d][id] = old[id];
+    state.cells[d] = {...kept[d]};
+    if (keepD) for (const p of staff) if (old[p.id] === 'D') state.cells[d][p.id] = 'D';
+    delete state.hg[d];
   }
   const blocked = (p, d) => !!kept[d]?.[p.id];
   const duty = planDuty(days, staff, blocked);
@@ -477,17 +480,21 @@ $('rand').onclick = () => {
   closeMenu();
   const staff = active(ym), days = monthDays(ym);
   if (!staff.some(p => doesDuty(p.id, ym))) return toast('Bitte zuerst unter „Ärzte bearbeiten“ ankreuzen, wer Dienst macht.');
-  const some = days.some(d => staff.some(p => ['U', 'frei', '-'].includes(stored(p.id, d))));
+  const has = vals => days.some(d => staff.some(p => vals.includes(stored(p.id, d))));
+  const leave = has(LEAVE), duties = days.filter(d => staff.some(p => hasD(p.id, d))).length;
+  const box = (id, t) => `<p style="margin:6px 0"><label><input type="checkbox" id="${id}" checked> ${t}</label></p>`;
   $('randDlg').innerHTML = `<h2>${monthName(ym)} zufällig verteilen?</h2>
-    <p style="max-width:56ch">Alle Einträge in diesem Monat werden durch einen zufälligen, fairen Vorschlag ersetzt, auch der Hintergrund. Andere Monate bleiben unverändert.${some ? '<br><br>In diesem Monat sind Urlaub, frei oder „–“ eingetragen. Diese Tage können bleiben und werden dann berücksichtigt.' : ''}</p>
-    <div class="foot" style="flex-wrap:wrap"><button data-r="no">Abbrechen</button><span style="flex:1"></span>
-    <button data-r="all"${some ? '' : ' class="main"'}>Alles ersetzen</button>${some ? '<button data-r="keep" class="main">Urlaub, frei und „–“ behalten</button>' : ''}</div>`;
+    <p style="max-width:56ch">Alle Einträge in diesem Monat werden durch einen zufälligen, fairen Vorschlag ersetzt, auch der Hintergrund. Andere Monate bleiben unverändert.</p>
+    ${leave || duties ? '<p style="margin:12px 0 4px"><b>Schon eingetragen, soll bleiben:</b></p>' : ''}
+    ${duties ? box('keepD', duties === days.length ? 'Dienste (an allen Tagen)' : `Dienste (an ${duties} von ${days.length} Tagen, die offenen werden verteilt)`) : ''}
+    ${leave ? box('keepLeave', 'Urlaub, frei und „–“') : ''}
+    <div class="foot"><button data-r="no">Abbrechen</button><span style="flex:1"></span><button data-r="go" class="main">Verteilen</button></div>`;
   $('randDlg').showModal();
 };
 $('randDlg').addEventListener('click', e => {
   const r = e.target.dataset?.r; if (!r) return;
   $('randDlg').close();
-  if (r === 'clear') clearMonth(); else if (r !== 'no') randomize(r === 'keep');
+  if (r === 'clear') clearMonth(); else if (r !== 'no') randomize(!!$('keepLeave')?.checked, !!$('keepD')?.checked);
 });
 
 /* ---------- Anzeige ---------- */
