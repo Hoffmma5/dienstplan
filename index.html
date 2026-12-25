@@ -77,11 +77,6 @@ table{border-collapse:collapse;table-layout:fixed;width:100%}
 #toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:#222;color:#fff;padding:10px 18px;border-radius:5px;z-index:50;font-size:13px;max-width:90vw}
 [hidden]{display:none!important}
 #sync{color:#1d6b35;padding-left:4px}#sync.bad{color:var(--red);font-weight:bold}
-body.view .edit{display:none}
-body.view #plan td.c{cursor:default}body.view #plan td.c:hover{box-shadow:none}
-body:not(.view) #viewNote{display:none}
-#viewNote{max-width:210mm;margin:14px auto 0;padding:9px 14px;background:#fff;border:1px solid #c9cfda;border-radius:4px;font-size:12px}
-body.view #checks{display:none}
 
 dialog{border:1px solid #8c98ad;border-radius:6px;padding:18px 20px;max-width:96vw;font-size:13px}
 dialog::backdrop{background:#0005}
@@ -100,7 +95,7 @@ dialog .foot{display:flex;gap:8px;margin-top:14px}
 @media print{
   body{background:#fff}
   *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
-  #bar,#checks,#viewNote,#menu,#toast,dialog{display:none!important}
+  #bar,#checks,#menu,#toast,dialog{display:none!important}
   .sheet{margin:0;box-shadow:none;height:296.5mm;min-height:0;overflow:hidden;break-after:page}
   .sheet:last-of-type{break-after:auto}
   #plan td.sel{box-shadow:none!important}
@@ -123,11 +118,9 @@ dialog .foot{display:flex;gap:8px;margin-top:14px}
   <button class="edit" id="load">Sicherung laden</button>
   <input type="file" id="file" accept=".json" hidden>
   <button class="edit" id="onlineBtn" hidden>Gemeinsamer Plan</button>
-  <button class="edit" id="share">Link teilen</button>
   <button id="print" class="main">Drucken / PDF</button>
   </span>
 </div>
-<div id="viewNote"></div>
 <div id="checks" role="status"></div>
 
 <section class="sheet" id="page1">
@@ -158,8 +151,6 @@ dialog .foot{display:flex;gap:8px;margin-top:14px}
 <div id="toast" role="alert" hidden></div>
 <dialog id="staffDlg"></dialog>
 <dialog id="randDlg"></dialog>
-<dialog id="shareDlg"></dialog>
-<dialog id="openDlg"></dialog>
 <dialog id="onlineDlg"></dialog>
 
 <script>
@@ -207,24 +198,37 @@ const holiday = iso => holidays(+iso.slice(0, 4))[iso] || '';
 const isOff = iso => dow(iso) % 6 === 0 || !!holiday(iso);
 
 /* ---------- Daten ---------- */
-const OA = ['Oberarzt 1', 'Oberarzt 2', 'Oberarzt 3', 'Oberarzt 4'];
+const OA = ['Olek', 'Suleymanova', 'Goldzinski', 'Lodziato'];
 const CLINIC = '';
-// Startdaten: neutrale Platzhalter. Echte Namen und Pläne gehören nicht in dieses öffentliche Repository.
+// Startdaten: nur die Namen. Pläne gehören nicht in dieses öffentliche Repository.
 function seed() {
-  const colors = ['#ffd6de', '#c9e4ff', '#d3f5d0', '#ffe7b5', '#e2d4f7', '#cdf0f0'];
-  return {
+  const st = (id, name, color, absent = false) => ({id, k: id, name, color, absent, from: '', to: ''});
+  const s = {
     v: 2,
-    staff: colors.map((color, i) => ({id: 'A' + (i + 1), k: 'A' + (i + 1), name: 'Arzt ' + (i + 1), color, absent: false, from: '', to: ''})),
+    staff: [
+      st('PP', 'Palma', '#ffd6de'), st('GK', 'Kraxner', '#c9e4ff'), st('KK', 'Kolgeci', '#d3f5d0'), st('LH', 'Huseynova', '#ffe7b5'),
+      st('FK', 'Koska', '#e2d4f7'), st('GA', 'Aghali', '#ffc9c9'), st('AS', 'Salihi', '#cdf0f0')],
     clinic: CLINIC, oa: [...OA], duty: {}, cells: {}, hg: {}
   };
+  return s;
 }
 const isObj = x => !!x && typeof x === 'object' && !Array.isArray(x);
 const valid = s => isObj(s) && (s.v === 1 || s.v === 2) && Array.isArray(s.staff) && s.staff.every(p => p && p.id) &&
   isObj(s.cells) && isObj(s.hg) && (s.v === 1 || (Array.isArray(s.oa) && isObj(s.duty)));
+// Die Webseite begann kurz mit Platzhaltern ("Arzt 1"). Solche Pläne bekommen die richtigen Namen.
+const NAMES = [['PP', 'Palma'], ['GK', 'Kraxner'], ['KK', 'Kolgeci'], ['LH', 'Huseynova'], ['FK', 'Koska'], ['GA', 'Aghali'], ['AS', 'Salihi']];
+function realNames(s) {
+  const placeholder = p => /^A[1-6]$/.test(p.id) && p.name === 'Arzt ' + p.id[1];
+  if (s.staff.length === 6 && s.staff.every(placeholder)) s.staff.push({id: 'AS', k: 'AS', name: 'Salihi', color: '#cdf0f0', absent: false, from: '', to: ''});
+  for (const p of s.staff) if (placeholder(p)) { const [k, name] = NAMES[p.id[1] - 1]; if (p.k === p.id) p.k = k; p.name = name; if (p.id === 'A6') p.color = '#ffc9c9'; }
+  const oa = n => /^Oberarzt [1-4]$/.test(n) ? OA[n[9] - 1] : n;
+  s.oa = s.oa.map(oa); for (const d in s.hg) s.hg[d] = oa(s.hg[d]);
+  return s;
+}
 // Ältere Daten: "D KS/ST" usw. wird "D"
 function migrate(s) {
   s.clinic ??= CLINIC;
-  if (s.v === 2) return s;
+  if (s.v === 2) return realNames(s);
   for (const day of Object.values(s.cells)) for (const id in day) if (day[id].startsWith('D')) day[id] = 'D';
   s.staff.forEach(p => delete p.base);
   s.oa = [...OA]; s.duty = {}; s.v = 2;
@@ -242,15 +246,13 @@ try {
   if (/^\d{4}-\d\d$/.test(last) && last >= START) ym = last;
 } catch { state ||= seed(); }
 
-let viewOnly = false;                                                  // Ansichtslink: nichts ändern, nichts speichern
 function persist() {
-  if (viewOnly) return;
   if (online) { syncStatus(); if (pending()) planSync(700); return; }   // gemeinsamer Plan: nicht in diesem Browser ablegen
   try { localStorage.setItem(KEY, JSON.stringify(state)); localStorage.setItem(KEY + '-month', ym); storageOk = true; }
   catch { storageOk = false; }
 }
 function snapshot() { undoStack.push(JSON.stringify(state)); if (undoStack.length > 100) undoStack.shift(); }
-function undo() { if (!viewOnly && undoStack.length) { state = JSON.parse(undoStack.pop()); sel = null; closeMenu(); persist(); render(); } }
+function undo() { if (undoStack.length) { state = JSON.parse(undoStack.pop()); sel = null; closeMenu(); persist(); render(); } }
 
 const stored = (pid, iso) => state.cells[iso]?.[pid] || '';
 const hasD = (pid, iso) => stored(pid, iso) === 'D';
@@ -571,7 +573,7 @@ function toast(t) { $('toast').textContent = t; $('toast').hidden = false; clear
 
 /* ---------- Ereignisse ---------- */
 $('plan').addEventListener('click', e => {
-  const td = e.target.closest('td.c'); if (!td || viewOnly) return;
+  const td = e.target.closest('td.c'); if (!td) return;
   document.activeElement?.blur();
   const i = +td.dataset.i, pid = td.dataset.p;
   if (e.shiftKey && sel?.pid === pid) sel.b = i; else sel = {pid, a: i, b: i};
@@ -584,7 +586,7 @@ $('menu').addEventListener('click', e => {
 });
 document.addEventListener('mousedown', e => { if (!e.target.closest('#menu, td.c')) closeMenu(); });
 document.addEventListener('keydown', e => {
-  if (viewOnly || document.querySelector('dialog[open]') || e.target.matches('input, select')) return;
+  if (document.querySelector('dialog[open]') || e.target.matches('input, select')) return;
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); return undo(); }
   if (e.ctrlKey || e.metaKey || e.altKey || !sel) return;
   const move = {ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0]}[e.key];
@@ -696,13 +698,10 @@ $('staffDlg').addEventListener('click', e => {
   if (a === 'addOa') $('oaRows').querySelector('tr:last-child [data-f=name]').focus();
 });
 
-/* ---------- Link mit Passwort teilen ---------- */
-// Der Plan steckt verschlüsselt (AES-GCM, Schlüssel aus dem Passwort per PBKDF2) im Teil nach "#".
-// Dieser Teil wird vom Browser nie an einen Server geschickt.
-const PAGE = 'https://hoffmma5.github.io/dienstplan/';
+/* ---------- Kompakte Form für den gemeinsamen Speicher ---------- */
 const CODE = {D: 'D', O: 'OP', M: 'MVZ', K: 'KS/ST', U: 'U', f: 'frei', '-': '-'};
 const UNCODE = Object.fromEntries(Object.entries(CODE).map(([c, v]) => [v, c]));
-// Kompakte Form: pro Monat und Person ein Zeichen je Tag, damit der Link kurz bleibt
+// Kompakte Form: pro Monat und Person ein Zeichen je Tag
 function pack(s) {
   const names = [...new Set(Object.values(s.hg))], c = {}, h = {};
   for (const [d, day] of Object.entries(s.cells)) for (const [id, v] of Object.entries(day)) {
@@ -723,92 +722,6 @@ function unpack(p) {
 const pipe = async (bytes, stream) => new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer());
 const b64 = u => btoa(String.fromCharCode(...u)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const unb64 = t => Uint8Array.from(atob(t.replace(/-/g, '+').replace(/_/g, '/')), x => x.charCodeAt(0));
-async function keyFor(password, salt) {
-  const raw = await crypto.subtle.importKey('raw', new TextEncoder().encode(password.trim()), 'PBKDF2', false, ['deriveKey']);
-  return crypto.subtle.deriveKey({name: 'PBKDF2', hash: 'SHA-256', salt, iterations: 600000}, raw, {name: 'AES-GCM', length: 256}, false, ['encrypt', 'decrypt']);
-}
-async function makeLink(password, view) {
-  const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
-  const plain = await pipe(new TextEncoder().encode(JSON.stringify(pack(state))), new CompressionStream('deflate-raw'));
-  const ct = new Uint8Array(await crypto.subtle.encrypt({name: 'AES-GCM', iv}, await keyFor(password, salt), plain));
-  const all = new Uint8Array(28 + ct.length); all.set(salt); all.set(iv, 16); all.set(ct, 28);
-  return (location.protocol === 'file:' ? PAGE : location.href.split('#')[0]) + (view ? '#ansicht=' : '#plan=') + b64(all);
-}
-async function openLink(code, password) {
-  const all = unb64(code), key = await keyFor(password, all.slice(0, 16));
-  const plain = await crypto.subtle.decrypt({name: 'AES-GCM', iv: all.slice(16, 28)}, key, all.slice(28));
-  const p = JSON.parse(new TextDecoder().decode(await pipe(new Uint8Array(plain), new DecompressionStream('deflate-raw'))));
-  const s = unpack(p); if (!valid(s)) throw 0;
-  return {s: migrate(s), m: p.m, t: p.t};
-}
-function suggestPassword() {
-  const abc = 'abcdefghjkmnpqrstuvwxyz23456789';                      // 31 Zeichen, ohne leicht verwechselbare
-  const r = []; while (r.length < 16) { const x = crypto.getRandomValues(new Uint8Array(1))[0]; if (x < 248) r.push(abc[x % 31]); }
-  return r.join('').replace(/(.{4})(?=.)/g, '$1-');
-}
-async function copyText(t, input) {
-  try { await navigator.clipboard.writeText(t); return true; } catch { input.select(); return document.execCommand('copy'); }
-}
-let sharePw = '';
-$('share').onclick = () => {
-  closeMenu(); sharePw ||= suggestPassword();
-  $('shareDlg').innerHTML = `<h2>Plan als Link teilen</h2>
-    <p style="max-width:58ch">Der Link enthält den Plan mit allen Monaten, so wie er jetzt ist, und ist mit dem Passwort verschlüsselt. Nach einer Änderung bitte einen neuen Link verschicken.</p>
-    <p><label><input type="radio" name="kind" value="view" checked> <b>Nur ansehen</b>, für alle im Haus: Plan lesen und drucken, nichts ändern</label><br>
-    <label><input type="radio" name="kind" value="edit"> <b>Weiterbearbeiten</b>, für die Person, die den Plan macht: bekommt eine eigene Kopie</label></p>
-    <label>Passwort (mindestens 12 Zeichen)<br><input type="text" id="sharePw" style="width:260px" value="${esc(sharePw)}" autocomplete="off" spellcheck="false"></label>
-    <div id="shareOut"></div>
-    <div class="foot"><button data-s="close">Schließen</button><span style="flex:1"></span><button data-s="make" class="main">Link erstellen</button></div>`;
-  $('shareDlg').showModal();
-};
-$('shareDlg').addEventListener('input', e => { if (e.target.id === 'sharePw' || e.target.name === 'kind') $('shareOut').innerHTML = ''; });
-$('shareDlg').addEventListener('click', async e => {
-  const a = e.target.dataset?.s; if (!a) return;
-  if (a === 'close') return $('shareDlg').close();
-  if (a === 'copy') { e.target.textContent = await copyText($('shareUrl').value, $('shareUrl')) ? 'Kopiert' : 'Bitte mit Strg+C kopieren'; return; }
-  const pw = $('sharePw').value.trim();
-  if (pw.length < 12) { $('shareOut').innerHTML = '<p style="color:#c00000;margin:8px 0 0">Das Passwort braucht mindestens 12 Zeichen.</p>'; return; }
-  sharePw = pw; e.target.disabled = true;
-  try {
-    const url = await makeLink(pw, $('shareDlg').querySelector('[name=kind]:checked').value === 'view');
-    $('shareOut').innerHTML = `<p style="margin:12px 0 4px">Link:</p><input type="text" id="shareUrl" readonly style="width:360px" value="${esc(url)}"> <button data-s="copy">Kopieren</button>
-      <p style="max-width:58ch;margin:8px 0 0">Das Passwort getrennt vom Link schicken, z. B. per Telefon. Ein verschickter Link lässt sich nicht zurückholen.${url.length > 2000 ? ' <b>Der Link ist lang. Falls ein Programm ihn abschneidet, stattdessen „Sicherung speichern“ benutzen.</b>' : ''}</p>`;
-  } catch { $('shareOut').innerHTML = '<p style="color:#c00000">Der Link konnte in diesem Browser nicht erstellt werden. Bitte „Sicherung speichern“ benutzen.</p>'; }
-  e.target.disabled = false;
-});
-function askLink() {
-  const [, kind, code] = /^#(plan|ansicht)=([\w-]+)$/.exec(location.hash) || []; if (!code) return;
-  const view = kind === 'ansicht';
-  document.querySelectorAll('dialog[open]').forEach(d => d.close());
-  const own = !view && !viewOnly && JSON.stringify(state) !== JSON.stringify(seed());
-  $('openDlg').innerHTML = `<form><h2>Geteilten Dienstplan öffnen</h2>
-    <p style="max-width:52ch">Bitte das Passwort eingeben, das Sie zum Link bekommen haben.${own ? '<br><br><b>In diesem Browser ist schon ein Plan gespeichert. Er wird durch den geteilten ersetzt.</b> Vorher sichern, falls Sie ihn noch brauchen.' : ''}</p>
-    <input type="password" id="openPw" style="width:260px" aria-label="Passwort" autocomplete="off">
-    <p id="openErr" role="alert" style="color:#c00000;margin:8px 0 0"></p>
-    <div class="foot"><button type="button" data-o="no">Abbrechen</button>${own ? '<button type="button" data-o="save">Meinen Plan sichern</button>' : ''}<span style="flex:1"></span><button class="main">Öffnen</button></div></form>`;
-  $('openDlg').showModal(); $('openPw').focus();
-  const clearHash = () => history.replaceState(null, '', location.href.split('#')[0]);
-  $('openDlg').onclose = () => { if (!viewOnly) clearHash(); };
-  $('openDlg').querySelector('form').onsubmit = async e => {
-    e.preventDefault(); const btn = e.target.querySelector('.main'); btn.disabled = true; $('openErr').textContent = '';
-    try {
-      const {s, m, t} = await openLink(code, $('openPw').value);
-      if (view) {
-        viewOnly = true; document.body.classList.add('view');
-        $('viewNote').textContent = `Nur Ansicht${isNaN(Date.parse(t)) ? '' : ', Stand ' + new Date(t).toLocaleString('de-DE', {dateStyle: 'medium', timeStyle: 'short'}) + ' Uhr'}. Monat oben wählen, drucken mit „Drucken / PDF“.`;
-      } else if (viewOnly) return location.reload();
-      if (online) { clearTimeout(online.timer); online = null; syncStatus(); }
-      snapshot(); state = s; sel = null; closeMenu(); if (/^\d{4}-\d\d$/.test(m) && m >= START) ym = m;
-      persist(); render(); $('openDlg').close(); if (!view) toast('Geteilter Plan geöffnet. Änderungen bleiben in Ihrem Browser.');
-    } catch { $('openErr').textContent = 'Das Passwort stimmt nicht, oder der Link ist unvollständig.'; btn.disabled = false; }
-  };
-}
-$('openDlg').addEventListener('click', e => {
-  if (e.target.dataset.o === 'no') $('openDlg').close();
-  if (e.target.dataset.o === 'save') $('save').click();
-});
-addEventListener('hashchange', askLink);
-
 /* ---------- Gemeinsamer Plan (online, ein Passwort) ---------- */
 // Im Speicher liegt nur {r: Versionsnummer, d: verschlüsselter Plan}. Adresse und Schlüssel entstehen beide aus dem Passwort.
 // Die Regeln der Datenbank nehmen nur Version r+1 an, so kann niemand unbemerkt Änderungen anderer überschreiben.
@@ -908,13 +821,16 @@ async function connect(cred, create) {
 }
 const LOGIN = KEY + '-zugang';
 const forget = () => { try { sessionStorage.removeItem(LOGIN); localStorage.removeItem(LOGIN); } catch {} };
+const LOCAL = location.protocol === 'file:';                             // auf der Webseite geht es nur mit Passwort weiter
+$('onlineDlg').addEventListener('cancel', e => { if (!LOCAL) e.preventDefault(); });
+$('onlineDlg').addEventListener('close', () => { if (!LOCAL && !online) onlineDialog(); });
 function onlineDialog() {
   $('onlineDlg').innerHTML = `<form><h2>Gemeinsamer Dienstplan</h2>
     <p style="max-width:54ch">Alle mit dem gemeinsamen Passwort sehen und bearbeiten denselben Plan. Änderungen werden automatisch gespeichert.</p>
     <input type="password" id="onPw" style="width:260px" aria-label="Passwort" placeholder="Gemeinsames Passwort" autocomplete="current-password">
     <p style="margin:8px 0 0"><label><input type="checkbox" id="onKeep"> Auf diesem Gerät angemeldet bleiben (nur auf eigenen Geräten)</label></p>
     <div id="onMsg" role="alert" style="max-width:54ch"></div>
-    <div class="foot"><button type="button" data-l="no">Ohne Anmeldung öffnen</button><span style="flex:1"></span><button class="main">Anmelden</button></div></form>`;
+    <div class="foot">${LOCAL ? '<button type="button" data-l="no">Ohne Anmeldung öffnen</button>' : ''}<span style="flex:1"></span><button class="main">Anmelden</button></div></form>`;
   if (!$('onlineDlg').open) $('onlineDlg').showModal();
   $('onPw').focus();
   const enter = async create => {
@@ -948,7 +864,7 @@ addEventListener('beforeunload', e => { if (pending()) e.preventDefault(); });
 addEventListener('focus', () => planSync(0));
 document.addEventListener('visibilitychange', () => { if (!document.hidden) planSync(0); });
 async function startOnline() {
-  $('onlineBtn').hidden = !DB; if (!DB || location.hash.length > 1) return;
+  $('onlineBtn').hidden = !DB; if (!DB) return;
   let cred = null; try { cred = JSON.parse(sessionStorage.getItem(LOGIN) || localStorage.getItem(LOGIN)); } catch {}
   if (cred) { try { if (await connect(cred, false)) return; forget(); } catch {} }
   onlineDialog();
@@ -956,7 +872,7 @@ async function startOnline() {
 
 $('month').innerHTML = MONTHS.map((n, i) => `<option value="${i + 1}">${n}</option>`).join('');
 for (let y = 2027; y <= LAST_YEAR; y++) $('year').add(new Option(y, y));
-persist(); render(); askLink(); startOnline();
+persist(); render(); startOnline();
 </script>
 </body>
 </html>
