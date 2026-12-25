@@ -812,7 +812,7 @@ addEventListener('hashchange', askLink);
 /* ---------- Gemeinsamer Plan (online, ein Passwort) ---------- */
 // Im Speicher liegt nur {r: Versionsnummer, d: verschlüsselter Plan}. Adresse und Schlüssel entstehen beide aus dem Passwort.
 // Die Regeln der Datenbank nehmen nur Version r+1 an, so kann niemand unbemerkt Änderungen anderer überschreiben.
-const DB = '';
+const DB = 'https://dienstplan-5cdb9-default-rtdb.europe-west1.firebasedatabase.app';
 let online = null;                                                     // {id, key, rev, base, busy, timer, error}
 async function credentials(password) {
   const enc = new TextEncoder(), raw = await crypto.subtle.importKey('raw', enc.encode(password.trim()), 'PBKDF2', false, ['deriveBits']);
