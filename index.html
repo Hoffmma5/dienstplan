@@ -76,6 +76,7 @@ table{border-collapse:collapse;table-layout:fixed;width:100%}
 #menu kbd{margin-left:auto;color:#667;font:11px Consolas,monospace}
 #toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:#222;color:#fff;padding:10px 18px;border-radius:5px;z-index:50;font-size:13px;max-width:90vw}
 [hidden]{display:none!important}
+#sync{color:#1d6b35;padding-left:4px}#sync.bad{color:var(--red);font-weight:bold}
 body.view .edit{display:none}
 body.view #plan td.c{cursor:default}body.view #plan td.c:hover{box-shadow:none}
 body:not(.view) #viewNote{display:none}
@@ -113,6 +114,7 @@ dialog .foot{display:flex;gap:8px;margin-top:14px}
   <select id="year" aria-label="Jahr"></select>
   <button id="next" title="Nächster Monat" aria-label="Nächster Monat">▶</button>
   <button class="edit" id="undo" title="Strg+Z">Rückgängig</button>
+  <span id="sync" class="edit" role="status"></span>
   <span class="right">
   <button class="edit" id="clear">Leeren</button>
   <button class="edit" id="rand">Zufällig verteilen</button>
@@ -120,6 +122,7 @@ dialog .foot{display:flex;gap:8px;margin-top:14px}
   <button class="edit" id="save">Sicherung speichern</button>
   <button class="edit" id="load">Sicherung laden</button>
   <input type="file" id="file" accept=".json" hidden>
+  <button class="edit" id="onlineBtn" hidden>Gemeinsamer Plan</button>
   <button class="edit" id="share">Link teilen</button>
   <button id="print" class="main">Drucken / PDF</button>
   </span>
@@ -157,6 +160,7 @@ dialog .foot{display:flex;gap:8px;margin-top:14px}
 <dialog id="randDlg"></dialog>
 <dialog id="shareDlg"></dialog>
 <dialog id="openDlg"></dialog>
+<dialog id="onlineDlg"></dialog>
 
 <script>
 'use strict';
@@ -241,6 +245,7 @@ try {
 let viewOnly = false;                                                  // Ansichtslink: nichts ändern, nichts speichern
 function persist() {
   if (viewOnly) return;
+  if (online) { syncStatus(); if (pending()) planSync(700); return; }   // gemeinsamer Plan: nicht in diesem Browser ablegen
   try { localStorage.setItem(KEY, JSON.stringify(state)); localStorage.setItem(KEY + '-month', ym); storageOk = true; }
   catch { storageOk = false; }
 }
@@ -792,6 +797,7 @@ function askLink() {
         viewOnly = true; document.body.classList.add('view');
         $('viewNote').textContent = `Nur Ansicht${isNaN(Date.parse(t)) ? '' : ', Stand ' + new Date(t).toLocaleString('de-DE', {dateStyle: 'medium', timeStyle: 'short'}) + ' Uhr'}. Monat oben wählen, drucken mit „Drucken / PDF“.`;
       } else if (viewOnly) return location.reload();
+      if (online) { clearTimeout(online.timer); online = null; syncStatus(); }
       snapshot(); state = s; sel = null; closeMenu(); if (/^\d{4}-\d\d$/.test(m) && m >= START) ym = m;
       persist(); render(); $('openDlg').close(); if (!view) toast('Geteilter Plan geöffnet. Änderungen bleiben in Ihrem Browser.');
     } catch { $('openErr').textContent = 'Das Passwort stimmt nicht, oder der Link ist unvollständig.'; btn.disabled = false; }
@@ -803,9 +809,154 @@ $('openDlg').addEventListener('click', e => {
 });
 addEventListener('hashchange', askLink);
 
+/* ---------- Gemeinsamer Plan (online, ein Passwort) ---------- */
+// Im Speicher liegt nur {r: Versionsnummer, d: verschlüsselter Plan}. Adresse und Schlüssel entstehen beide aus dem Passwort.
+// Die Regeln der Datenbank nehmen nur Version r+1 an, so kann niemand unbemerkt Änderungen anderer überschreiben.
+const DB = '';
+let online = null;                                                     // {id, key, rev, base, busy, timer, error}
+async function credentials(password) {
+  const enc = new TextEncoder(), raw = await crypto.subtle.importKey('raw', enc.encode(password.trim()), 'PBKDF2', false, ['deriveBits']);
+  const master = await crypto.subtle.deriveBits({name: 'PBKDF2', hash: 'SHA-256', salt: enc.encode('dienstplan-gemeinsam-v1'), iterations: 600000}, raw, 256);
+  const hk = await crypto.subtle.importKey('raw', master, 'HKDF', false, ['deriveBits']);
+  const part = async info => b64(new Uint8Array(await crypto.subtle.deriveBits({name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(0), info: enc.encode(info)}, hk, 256)));
+  return {id: await part('adresse'), k: await part('schluessel')};
+}
+const importKey = k => crypto.subtle.importKey('raw', unb64(k), 'AES-GCM', false, ['encrypt', 'decrypt']);
+async function seal(s, key) {
+  const text = JSON.stringify(pack(s)), iv = crypto.getRandomValues(new Uint8Array(12));   // Stand sofort festhalten
+  const ct = new Uint8Array(await crypto.subtle.encrypt({name: 'AES-GCM', iv}, key, await pipe(new TextEncoder().encode(text), new CompressionStream('deflate-raw'))));
+  const all = new Uint8Array(12 + ct.length); all.set(iv); all.set(ct, 12); return b64(all);
+}
+async function unseal(d, key) {
+  const all = unb64(d), plain = await crypto.subtle.decrypt({name: 'AES-GCM', iv: all.slice(0, 12)}, key, all.slice(12));
+  const s = unpack(JSON.parse(new TextDecoder().decode(await pipe(new Uint8Array(plain), new DecompressionStream('deflate-raw')))));
+  if (!valid(s)) throw new Error('data'); return migrate(s);
+}
+const dbUrl = id => `${DB}/plans/${id}.json`;
+async function dbGet(id) {
+  const r = await fetch(dbUrl(id), {cache: 'no-store', signal: AbortSignal.timeout(15000)});
+  if (!r.ok) throw new Error('get ' + r.status); return r.json();
+}
+async function dbPut(id, doc) {                                        // false = jemand war schneller
+  const r = await fetch(dbUrl(id), {method: 'PUT', body: JSON.stringify(doc), signal: AbortSignal.timeout(15000)});
+  if (r.status === 401 || r.status === 403) return false;
+  if (!r.ok) throw new Error('put ' + r.status); return true;
+}
+// Vergleich und Zusammenführen Feld für Feld: eigene Änderungen gelten, alles andere kommt vom gemeinsamen Stand
+function flat(s) {
+  const f = {};
+  for (const [d, day] of Object.entries(s.cells)) for (const [id, v] of Object.entries(day)) if (v) f[`c|${d}|${id}`] = v;
+  for (const [d, n] of Object.entries(s.hg)) if (n) f[`h|${d}`] = n;
+  for (const [m, x] of Object.entries(s.duty)) for (const id in x) f[`d|${m}|${id}`] = x[id];
+  for (const k of ['staff', 'oa', 'clinic']) f['s|' + k] = JSON.stringify(s[k]);
+  return f;
+}
+function changed(a, b) {
+  const c = {}; for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) if (a[k] !== b[k]) c[k] = b[k];
+  return c;
+}
+function applyChanges(s, c) {
+  for (const [k, v] of Object.entries(c)) {
+    const [t, x, ...rest] = k.split('|'), id = rest.join('|');
+    const box = t === 'c' ? s.cells[x] ||= {} : t === 'd' ? s.duty[x] ||= {} : null;
+    if (box) { if (v === undefined) delete box[id]; else box[id] = v; }
+    else if (t === 'h') { if (v === undefined) delete s.hg[x]; else s.hg[x] = v; }
+    else s[x] = JSON.parse(v);
+  }
+}
+const pending = () => !!online && Object.keys(changed(online.base, flat(state))).length > 0;
+function planSync(ms) { if (!online) return; clearTimeout(online.timer); online.timer = setTimeout(sync, ms); }
+function syncStatus() {
+  $('sync').textContent = !online ? '' : online.error ? 'Nicht gespeichert, neuer Versuch läuft' : pending() ? 'Speichert …' : 'Gemeinsam gespeichert';
+  $('sync').className = online?.error ? 'bad' : '';
+  $('onlineBtn').textContent = online ? 'Abmelden' : 'Gemeinsamer Plan';
+}
+async function sync() {
+  const o = online; if (!o) return;
+  if (o.busy || document.querySelector('dialog[open]') || !$('menu').hidden) return planSync(1500);
+  o.busy = true;
+  try {
+    for (let n = 0; ; n++) {
+      if (n > 6) throw new Error('busy');
+      const doc = await dbGet(o.id);
+      if (doc && doc.r !== o.rev) {
+        const theirs = await unseal(doc.d, o.key); if (online !== o) return;
+        const base = flat(theirs); applyChanges(theirs, changed(o.base, flat(state)));
+        const differs = Object.keys(changed(flat(state), flat(theirs))).length > 0;
+        o.base = base; o.rev = doc.r;
+        if (differs) { state = theirs; undoStack = []; if (!document.querySelector('dialog[open]')) { sel = null; closeMenu(); } render(); toast('Änderungen von anderen übernommen.'); }
+      } else if (!doc) o.rev = 0;
+      if (online !== o) return;
+      if (!pending() && doc) break;
+      const sent = flat(state), d = await seal(state, o.key);
+      if (await dbPut(o.id, {r: o.rev + 1, d})) { o.rev++; o.base = sent; if (online !== o || !pending()) break; }
+    }
+    o.error = false;
+  } catch { o.error = true; }
+  o.busy = false; if (online !== o) return;
+  syncStatus(); planSync(o.error ? 8000 : 20000);
+}
+// Anmelden: vorhandenen Plan öffnen oder mit create den jetzigen Plan als gemeinsamen anlegen
+async function connect(cred, create) {
+  const key = await importKey(cred.k), doc = await dbGet(cred.id);
+  if (!doc && !create) return false;
+  const o = {id: cred.id, key, rev: 0, base: {}, busy: false, error: false};
+  if (doc) { const s = await unseal(doc.d, key); o.rev = doc.r; o.base = flat(s); state = s; }
+  else if (!await dbPut(cred.id, {r: 1, d: await seal(state, key)})) return connect(cred, false);
+  else { o.rev = 1; o.base = flat(state); }
+  online = o; undoStack = []; sel = null; closeMenu(); render(); syncStatus(); planSync(20000); return true;
+}
+const LOGIN = KEY + '-zugang';
+const forget = () => { try { sessionStorage.removeItem(LOGIN); localStorage.removeItem(LOGIN); } catch {} };
+function onlineDialog() {
+  $('onlineDlg').innerHTML = `<form><h2>Gemeinsamer Dienstplan</h2>
+    <p style="max-width:54ch">Alle mit dem gemeinsamen Passwort sehen und bearbeiten denselben Plan. Änderungen werden automatisch gespeichert.</p>
+    <input type="password" id="onPw" style="width:260px" aria-label="Passwort" placeholder="Gemeinsames Passwort" autocomplete="current-password">
+    <p style="margin:8px 0 0"><label><input type="checkbox" id="onKeep"> Auf diesem Gerät angemeldet bleiben (nur auf eigenen Geräten)</label></p>
+    <div id="onMsg" role="alert" style="max-width:54ch"></div>
+    <div class="foot"><button type="button" data-l="no">Ohne Anmeldung öffnen</button><span style="flex:1"></span><button class="main">Anmelden</button></div></form>`;
+  if (!$('onlineDlg').open) $('onlineDlg').showModal();
+  $('onPw').focus();
+  const enter = async create => {
+    const btns = $('onlineDlg').querySelectorAll('button'), pw = $('onPw').value, say = t => $('onMsg').innerHTML = `<p style="color:#c00000;margin:10px 0 0">${t}</p>`;
+    if (pw.trim().length < 12) return say('Das Passwort hat mindestens 12 Zeichen.');
+    btns.forEach(b => b.disabled = true); $('onMsg').textContent = '';
+    try {
+      const cred = await credentials(pw);
+      if (await connect(cred, create)) {
+        forget(); ($('onKeep').checked ? localStorage : sessionStorage).setItem(LOGIN, JSON.stringify(cred));
+        $('onlineDlg').close(); toast(create ? 'Gemeinsamer Plan angelegt.' : 'Gemeinsamer Plan geöffnet.');
+      } else {
+        say('Mit diesem Passwort gibt es keinen gemeinsamen Plan. Bitte Tippfehler prüfen.');
+        $('onMsg').insertAdjacentHTML('beforeend', '<p style="margin:8px 0 0">Nur beim allerersten Mal: <button type="button" data-l="new">Neuen gemeinsamen Plan anlegen</button><br>Er beginnt mit dem Plan, der gerade in diesem Browser offen ist.</p>');
+      }
+    } catch { say('Der gemeinsame Speicher ist gerade nicht erreichbar. Bitte die Internetverbindung prüfen.'); }
+    $('onlineDlg').querySelectorAll('button').forEach(b => b.disabled = false);
+  };
+  $('onlineDlg').querySelector('form').onsubmit = e => { e.preventDefault(); enter(false); };
+  $('onlineDlg').onclick = e => {
+    if (e.target.dataset.l === 'no') $('onlineDlg').close();
+    if (e.target.dataset.l === 'new') enter(true);
+  };
+}
+$('onlineBtn').onclick = async () => {
+  closeMenu(); if (!online) return onlineDialog();
+  if (pending()) { await sync(); if (pending() && !confirm('Die letzten Änderungen sind noch nicht gespeichert. Trotzdem abmelden?')) return; }
+  clearTimeout(online.timer); online = null; forget(); location.reload();
+};
+addEventListener('beforeunload', e => { if (pending()) e.preventDefault(); });
+addEventListener('focus', () => planSync(0));
+document.addEventListener('visibilitychange', () => { if (!document.hidden) planSync(0); });
+async function startOnline() {
+  $('onlineBtn').hidden = !DB; if (!DB || location.hash.length > 1) return;
+  let cred = null; try { cred = JSON.parse(sessionStorage.getItem(LOGIN) || localStorage.getItem(LOGIN)); } catch {}
+  if (cred) { try { if (await connect(cred, false)) return; forget(); } catch {} }
+  onlineDialog();
+}
+
 $('month').innerHTML = MONTHS.map((n, i) => `<option value="${i + 1}">${n}</option>`).join('');
 for (let y = 2027; y <= LAST_YEAR; y++) $('year').add(new Option(y, y));
-persist(); render(); askLink();
+persist(); render(); askLink(); startOnline();
 </script>
 </body>
 </html>
